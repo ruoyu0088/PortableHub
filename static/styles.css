@@ -810,12 +810,39 @@ html, body {
 }
 
 .card-name {
-  font-size: 1.04rem;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 1.02rem;
   font-weight: 700;
   color: var(--text-primary);
+  min-width: 0;
+}
+
+.card-name-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.vt-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.vt-title-icon svg { width: 15px; height: 15px; }
+.vt-title-icon.vt-ok { color: #34d399; filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.45)); }
+.vt-title-icon.vt-warn { color: #fbbf24; filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.45)); }
+.vt-title-icon.vt-bad { color: #fb7185; filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.6)); }
+.vt-title-icon.vt-none { color: var(--text-muted); opacity: 0.28; }
+
+.card-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .card-subtitle {
@@ -826,7 +853,62 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* Version Pill Row */
+/* Version Stack (2-line consistent alignment in both Grid & List modes) */
+.version-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 0.74rem;
+}
+
+.ver-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.ver-line-top {
+  justify-content: space-between;
+}
+
+.ver-pill.ver-muted {
+  color: var(--text-muted);
+  opacity: 0.72;
+}
+
+.ver-auto-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 23px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 46, 147, 0.6);
+  background: linear-gradient(135deg, rgba(255, 46, 147, 0.25), rgba(245, 158, 11, 0.25));
+  color: #ff7cc0;
+  font-size: 0.76rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+  animation: updateGlow 2s ease-in-out infinite;
+}
+.ver-auto-btn:hover {
+  background: linear-gradient(135deg, #ff2e93, #f59e0b);
+  color: #fff;
+  transform: scale(1.06);
+}
+
+.mini-icon-btn.mini-placeholder {
+  opacity: 0.2;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Version Pill Row (used inside Detail Modal header) */
 .version-row {
   display: flex;
   align-items: center;
@@ -1051,7 +1133,7 @@ html, body {
   background: rgba(0, 240, 255, 0.1);
 }
 
-/* List Mode Overrides */
+/* List Mode Overrides — strict fixed-column grid so every field aligns vertically across all rows */
 .apps-grid.list-mode .app-card {
   flex-direction: row;
   align-items: center;
@@ -1059,8 +1141,8 @@ html, body {
   gap: 16px;
 }
 .apps-grid.list-mode .card-banner {
-  width: 140px;
-  height: 82px;
+  width: 122px;
+  height: 76px;
   border-radius: 12px;
   border-bottom: none;
   flex-shrink: 0;
@@ -1068,36 +1150,83 @@ html, body {
 .apps-grid.list-mode .banner-top-row { top: 6px; left: 6px; right: 6px; }
 .apps-grid.list-mode .cat-badge { display: none; }
 .apps-grid.list-mode .card-body {
+  flex: 1;
+  min-width: 0;
   padding: 0;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: 310px minmax(180px, 1fr) 215px 242px;
   align-items: center;
   gap: 16px;
-  flex-wrap: wrap;
+}
+.apps-grid.list-mode .card-identity {
+  grid-column: 1;
+  gap: 6px;
 }
 .apps-grid.list-mode .card-header-row {
   margin: 0;
-  width: 240px;
-  flex-shrink: 0;
+  gap: 10px;
+}
+.apps-grid.list-mode .app-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+}
+.apps-grid.list-mode .app-icon-box img {
+  width: 30px;
+  height: 30px;
 }
 .apps-grid.list-mode .card-titles { padding-top: 0; }
 .apps-grid.list-mode .card-path {
   margin-bottom: 0;
-  max-width: 280px;
-  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 0.7rem;
 }
 .apps-grid.list-mode .card-summary {
+  grid-column: 2;
+  grid-row: 1;
   -webkit-line-clamp: 2;
   margin-bottom: 0;
-  min-width: 220px;
-  flex: 1;
+  font-size: 0.82rem;
 }
-.apps-grid.list-mode .version-row { margin-bottom: 0; width: 210px; }
+.apps-grid.list-mode .version-stack {
+  grid-column: 3;
+  grid-row: 1;
+  margin-bottom: 0;
+}
 .apps-grid.list-mode .card-tags { display: none; }
 .apps-grid.list-mode .card-actions {
+  grid-column: 4;
+  grid-row: 1;
   border-top: none;
   padding-top: 0;
-  margin-left: auto;
-  flex-shrink: 0;
+  justify-content: flex-end;
+}
+.apps-grid.list-mode .card-actions .btn-launch {
+  flex: 0 0 86px;
+  width: 86px;
+  padding: 7px 8px;
+}
+
+@media (max-width: 1220px) {
+  .apps-grid.list-mode .card-body {
+    grid-template-columns: 270px 1fr 242px;
+  }
+  .apps-grid.list-mode .card-summary { display: none; }
+  .apps-grid.list-mode .version-stack { grid-column: 2; }
+  .apps-grid.list-mode .card-actions { grid-column: 3; }
+}
+
+@media (max-width: 860px) {
+  .apps-grid.list-mode .app-card { flex-direction: column; align-items: stretch; }
+  .apps-grid.list-mode .card-banner { width: 100%; height: 120px; }
+  .apps-grid.list-mode .card-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .apps-grid.list-mode .card-summary { display: -webkit-box; }
+  .apps-grid.list-mode .card-actions .btn-launch { flex: 1; width: auto; }
 }
 
 /* ==========================================================================

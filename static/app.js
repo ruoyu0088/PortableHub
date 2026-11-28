@@ -207,45 +207,81 @@ function getFilteredApps() {
   };
 }
 
-function vtBadgeHtml(app) {
+function vtTitleIconHtml(app) {
   const vt = app.vt_report;
-  if (!vt || !vt.status) return "";
+  if (!vt || !vt.status || vt.status === "local_only") {
+    return `<span class="vt-title-icon vt-none" title="尚未进行安全体检">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    </span>`;
+  }
   if (vt.status === "clean") {
-    if (vt.total_engines > 0) {
-      return `<span class="ver-pill vt-clean" title="VirusTotal 查杀通过：0/${vt.total_engines} 报毒">🛡 0/${vt.total_engines}</span>`;
-    }
-    const sigTag = vt.sig_status === "Valid" ? "·已签名" : "";
-    return `<span class="ver-pill vt-clean" title="Windows Defender 安全通过${sigTag}">🛡 安全${sigTag}</span>`;
+    const tip =
+      vt.total_engines > 0
+        ? `安全通过：VirusTotal 0/${vt.total_engines} 报毒`
+        : `安全通过：Windows Defender 无威胁${vt.sig_status === "Valid" && vt.signer ? ` (${vt.signer})` : ""}`;
+    return `<span class="vt-title-icon vt-ok" title="${esc(tip)}">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.2 13.4-3.3-3.3 1.4-1.4 1.9 1.9 4.5-4.5 1.4 1.4-5.9 5.9z"/></svg>
+    </span>`;
   }
   if (vt.status === "warning") {
     const det = (vt.malicious || 0) + (vt.suspicious || 0);
-    return `<span class="ver-pill vt-warn" title="轻度告警：${det}/${vt.total_engines}（可能是误报，点开详情核实）">⚠ ${det}/${vt.total_engines}</span>`;
+    return `<span class="vt-title-icon vt-warn" title="轻度告警：${det}/${vt.total_engines || "?"}（点开详情核实）">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-6h-2v4h2v-4z"/></svg>
+    </span>`;
   }
   if (vt.status === "malicious") {
     const lbl = vt.total_engines > 0 ? `${vt.malicious}/${vt.total_engines}` : "发现威胁";
-    return `<span class="ver-pill vt-danger" title="高危警告：检测到安全威胁！">☣ ${lbl}</span>`;
+    return `<span class="vt-title-icon vt-bad" title="高危警告：检测到安全威胁 (${lbl})！">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm1 13h-2v-2h2v2zm0-4h-2V7h2v4z"/></svg>
+    </span>`;
   }
-  return "";
+  return `<span class="vt-title-icon vt-none" title="安全体检进行中/待核实">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+  </span>`;
+}
+
+function _statusPillHtml(app) {
+  if (app.update_status === "update_available") {
+    return `<span class="ver-pill update-hot" title="发现新版本！">NEW → v${esc(app.latest_version)}</span>`;
+  }
+  if (app.update_status === "up_to_date") {
+    return `<span class="ver-pill latest-ok" title="已是最新版本">✓ 最新${app.latest_version ? " v" + esc(app.latest_version) : ""}</span>`;
+  }
+  if (app.update_status === "ahead") {
+    return `<span class="ver-pill ahead" title="本地版本高于最新稳定版">超前 · v${esc(app.latest_version)}</span>`;
+  }
+  if (app.update_status === "error") {
+    return `<span class="ver-pill err" title="${esc(app.check_error)}">检查失败</span>`;
+  }
+  if (app.latest_version) {
+    return `<span class="ver-pill">最新 v${esc(app.latest_version)}</span>`;
+  }
+  return `<span class="ver-pill ver-muted">未检查更新</span>`;
+}
+
+function versionStackHtml(app, encFolder) {
+  const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
+  const autoUpdBtn =
+    app.auto_update_supported && app.update_status === "update_available"
+      ? `<button class="ver-auto-btn" title="一键自动更新到最新版" onclick="event.stopPropagation(); triggerAutoUpdate('${encFolder}')">⚡</button>`
+      : "";
+  return `
+    <div class="ver-line ver-line-top">
+      <span class="ver-pill" title="本地探测版本">${local}</span>
+      <span class="size-chip">${esc(app.size_human || "")}</span>
+    </div>
+    <div class="ver-line ver-line-bottom">
+      ${_statusPillHtml(app)}
+      ${autoUpdBtn}
+    </div>
+  `;
 }
 
 function versionBadgesHtml(app) {
   const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
-  let statusPill = "";
-  if (app.update_status === "update_available") {
-    statusPill = `<span class="ver-pill update-hot" title="发现新版本！">NEW → v${esc(app.latest_version)}</span>`;
-  } else if (app.update_status === "up_to_date") {
-    statusPill = `<span class="ver-pill latest-ok" title="已是最新版本">✓ 最新${app.latest_version ? " v" + esc(app.latest_version) : ""}</span>`;
-  } else if (app.update_status === "ahead") {
-    statusPill = `<span class="ver-pill ahead" title="本地版本高于最新稳定版">⚡ 超前 (最新 v${esc(app.latest_version)})</span>`;
-  } else if (app.update_status === "error") {
-    statusPill = `<span class="ver-pill err" title="${esc(app.check_error)}">检查失败</span>`;
-  } else if (app.latest_version) {
-    statusPill = `<span class="ver-pill">最新 v${esc(app.latest_version)}</span>`;
-  }
   return `
     <span class="ver-pill" title="本地探测版本">${local}</span>
-    ${statusPill}
-    ${vtBadgeHtml(app)}
+    ${_statusPillHtml(app)}
     <span class="size-chip">${esc(app.size_human || "")}</span>
   `;
 }
@@ -351,20 +387,22 @@ function renderApps() {
           </div>
 
           <div class="card-body">
-            <div class="card-header-row">
-              <div class="app-icon-box">${iconHtml}</div>
-              <div class="card-titles">
-                <div class="card-name" title="${esc(app.name)}">${esc(app.name)}</div>
-                <div class="card-subtitle" title="${esc(app.subtitle)}">${esc(app.subtitle)}</div>
+            <div class="card-identity">
+              <div class="card-header-row">
+                <div class="app-icon-box">${iconHtml}</div>
+                <div class="card-titles">
+                  <div class="card-name" title="${esc(app.name)}">${vtTitleIconHtml(app)}<span class="card-name-text">${esc(app.name)}</span></div>
+                  <div class="card-subtitle" title="${esc(app.subtitle)}">${esc(app.subtitle)}</div>
+                </div>
+              </div>
+
+              <div class="card-path" title="${encFullPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encFullPath}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span>${encRelPath}</span>
               </div>
             </div>
 
-            <div class="card-path" title="${encFullPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encFullPath}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              <span>${encRelPath}</span>
-            </div>
-
-            <div class="version-row">${versionBadgesHtml(app)}</div>
+            <div class="version-stack">${versionStackHtml(app, encFolder)}</div>
 
             <p class="card-summary">${esc(app.summary)}</p>
 
@@ -393,14 +431,9 @@ function renderApps() {
                   ? `<button class="mini-icon-btn" title="安全体检（Windows Defender + 数字签名 + VirusTotal 哈希直查）" onclick="runVtScan('${encFolder}', this, 'local')">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </button>`
-                  : ""
-              }
-              ${
-                app.auto_update_supported && app.update_status === "update_available"
-                  ? `<button class="mini-icon-btn auto-upd-btn" title="一键自动下载并更新到最新版" onclick="triggerAutoUpdate('${encFolder}')">
-                      ⚡
+                  : `<button class="mini-icon-btn mini-placeholder" disabled title="无可执行程序">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </button>`
-                  : ""
               }
               ${
                 primaryLink
