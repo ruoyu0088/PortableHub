@@ -41,8 +41,8 @@ from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_f
 from updater import USER_AGENT as UPD_UA
 from updater import check_single_app_update
 
-HOST = "127.0.0.1"
-PORT = int(os.environ.get("PORTABLEHUB_PORT", "8765"))
+HOST = os.environ.get("PORTABLEHUB_HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORTABLEHUB_PORT", "18765"))
 SERVER_BOOT_ID = f"{time.time():.6f}"
 
 

@@ -4,7 +4,7 @@
 
 ## 启动方式与热加载
 - 双击上级目录的 `C:\portable_apps\启动软件管理器.bat`，或直接运行本目录下的 `start.bat`。
-- 默认使用 `C:\pixi_env\.pixi\envs\default\python.exe` 启动 FastAPI 服务并自动打开浏览器访问 `http://127.0.0.1:8765`。
+- 端口统一在 `start.bat` 顶部通过 `PORTABLEHUB_PORT` 定义（默认 `18765`），所有前后端与浏览器拉起模块自动同步该端口；若端口被其他程序占用会自动提示冲突。
 - **全栈自动热加载**：
   - 修改任意 `*.py` 源码，Uvicorn (`watchfiles`) 自动热重载后端（排除 `data/` 与 `static/`，运行写入不误触发重启）。
   - 修改 `config/*.json`，内存配置缓存自动热重载。
