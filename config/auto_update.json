@@ -179,6 +179,16 @@
       "strip_top_dir": "auto",
       "preserve": ["*Data", "portable.txt"],
       "notes": "从 GitHub Releases 下载最新 wordcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+    },
+    "WinMerge": {
+      "match_tokens": ["exe:winmergeu", "exe:winmerge", "pe:winmerge", "dir:winmerge"],
+      "source_type": "github_asset",
+      "github_repo": "WinMerge/winmerge",
+      "asset_regex": "^winmerge-[\\d.]+-x64-exe\\.zip$",
+      "install_mode": "zip_overlay",
+      "strip_top_dir": "auto",
+      "preserve": ["*.ini", "WinMerge.ini"],
+      "notes": "从 GitHub Releases 下载最新 winmerge-*-x64-exe.zip 便携包，采用 zip_overlay 增量覆盖更新全部核心程序与插件，完整保留自定义过滤器、配色方案、第三方插件与 .ini 配置。"
     }
   }
 }
