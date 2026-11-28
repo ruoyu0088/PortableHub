@@ -244,6 +244,15 @@ function onBannerImgError(imgEl) {
   if (fallback) fallback.classList.remove("hidden");
 }
 
+function toRelativePath(fullPath) {
+  if (!fullPath) return "";
+  const root = (STATE.stats.apps_root || "").replace(/[\\/]+$/, "");
+  if (root && fullPath.toLowerCase().startsWith(root.toLowerCase())) {
+    return fullPath.slice(root.length).replace(/^[\\/]+/, "") || ".";
+  }
+  return fullPath;
+}
+
 function renderApps() {
   const container = document.getElementById("appsContainer");
   container.className = STATE.viewMode === "list" ? "apps-grid list-mode" : "apps-grid";
@@ -294,8 +303,10 @@ function renderApps() {
         .join("");
 
       const encFolder = esc(app.folder);
-      const displayPath = app.source_container && app.exe_path ? app.exe_path : app.path || app.folder;
-      const encPath = esc(displayPath);
+      const fullPath = app.source_container && app.exe_path ? app.exe_path : app.path || app.folder;
+      const relPath = toRelativePath(fullPath);
+      const encFullPath = esc(fullPath);
+      const encRelPath = esc(relPath);
 
       return `
         <article class="app-card" data-folder="${encFolder}" onmousemove="cardSpotlight(event, this)" onclick="openDetail('${encFolder}')">
@@ -324,9 +335,9 @@ function renderApps() {
               </div>
             </div>
 
-            <div class="card-path" title="${encPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encPath}">
+            <div class="card-path" title="${encFullPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encFullPath}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              <span>${encPath}</span>
+              <span>${encRelPath}</span>
             </div>
 
             <div class="version-row">${versionBadgesHtml(app)}</div>
