@@ -62,6 +62,7 @@
     "PortableHub",
     "__pycache__",
     "icons",
+    "scripts",
     "shortcuts"
   ],
   "multi_app_dirs": [
