@@ -1,0 +1,143 @@
+{
+  "categories": [
+    {
+      "id": "all",
+      "name": "全部应用",
+      "icon": "grid",
+      "color": "#00f0ff"
+    },
+    {
+      "id": "creative",
+      "name": "创意设计",
+      "icon": "palette",
+      "color": "#ff2e93"
+    },
+    {
+      "id": "productivity",
+      "name": "效率工具",
+      "icon": "zap",
+      "color": "#00f0ff"
+    },
+    {
+      "id": "office",
+      "name": "办公文档",
+      "icon": "file-text",
+      "color": "#38bdf8"
+    },
+    {
+      "id": "media",
+      "name": "音视频媒体",
+      "icon": "music",
+      "color": "#a855f7"
+    },
+    {
+      "id": "gaming",
+      "name": "游戏与串流",
+      "icon": "gamepad",
+      "color": "#f59e0b"
+    },
+    {
+      "id": "dev",
+      "name": "开发与脚本",
+      "icon": "terminal",
+      "color": "#10b981"
+    },
+    {
+      "id": "system",
+      "name": "系统维护",
+      "icon": "shield",
+      "color": "#f97316"
+    },
+    {
+      "id": "network",
+      "name": "网络与远程",
+      "icon": "globe",
+      "color": "#06b6d4"
+    }
+  ],
+  "ignored_dirs": [
+    "$RECYCLE.BIN",
+    ".git",
+    "Office",
+    "PortableHub",
+    "__pycache__",
+    "icons",
+    "shortcuts"
+  ],
+  "multi_app_dirs": [
+    "bin"
+  ],
+  "cli_only_folders": [
+    "bin",
+    "scripts",
+    "quarto",
+    "imagemagick",
+    "clink"
+  ],
+  "bin_suites": {
+    "imagemagick": {
+      "primary": "magick.exe",
+      "members": [
+        "compare",
+        "composite",
+        "conjure",
+        "identify",
+        "magick",
+        "mogrify",
+        "montage",
+        "stream"
+      ],
+      "catalog_key": "imagemagick"
+    },
+    "ffmpeg": {
+      "primary": "ffmpeg.exe",
+      "fallback_primaries": [
+        "ffprobe.exe",
+        "ffplay.exe"
+      ],
+      "members": [
+        "ffmpeg",
+        "ffplay",
+        "ffprobe"
+      ],
+      "catalog_key": "bin::ffmpeg"
+    },
+    "uv": {
+      "primary": "uv.exe",
+      "members": [
+        "uv",
+        "uvw",
+        "uvx"
+      ],
+      "catalog_key": "bin::uv"
+    },
+    "pandoc": {
+      "primary": "pandoc.exe",
+      "members": [
+        "pandoc"
+      ],
+      "catalog_key": "bin::pandoc"
+    },
+    "mpatch": {
+      "primary": "mpatch.exe",
+      "members": [
+        "mpatch"
+      ],
+      "catalog_key": "bin::mpatch"
+    },
+    "7zip": {
+      "primary": "7z.exe",
+      "fallback_primaries": [
+        "7za.exe",
+        "7zfm.exe"
+      ],
+      "members": [
+        "7z",
+        "7za",
+        "7zfm",
+        "7zg"
+      ],
+      "catalog_key": "7zip"
+    }
+  }
+}

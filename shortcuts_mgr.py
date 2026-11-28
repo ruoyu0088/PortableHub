@@ -11,18 +11,10 @@ from typing import Any, Dict, List, Set
 import pythoncom
 from win32com.shell import shell
 
+from catalog_data import get_cli_only_folders
 from scanner import APPS_ROOT
 
 SHORTCUTS_DIR = APPS_ROOT / "shortcuts"
-
-# Folders whose primary exe is a pure headless CLI binary (launching via Flow Launcher just flashes a console)
-CLI_ONLY_FOLDERS: Set[str] = {
-    "bin",
-    "scripts",
-    "quarto",
-    "imagemagick",
-    "clink",
-}
 
 
 def _safe_shortcut_name(app: Dict[str, Any]) -> str:
@@ -150,6 +142,7 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
     pythoncom.CoInitialize()
     try:
         existing = _scan_existing_targets()
+        cli_only_folders = get_cli_only_folders()
 
         for app in apps:
             folder = app.get("folder", "")
@@ -157,7 +150,7 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
             if not exe_str or not Path(exe_str).is_file():
                 skipped.append({"name": app.get("name", folder), "reason": "无可执行文件"})
                 continue
-            if not include_cli and (folder in CLI_ONLY_FOLDERS or app.get("is_cli_tool") or app.get("source_container") == "bin"):
+            if not include_cli and (folder in cli_only_folders or app.get("is_cli_tool") or app.get("source_container") == "bin"):
                 skipped.append({"name": app.get("name", folder), "reason": "纯命令行工具(已跳过)"})
                 continue
 

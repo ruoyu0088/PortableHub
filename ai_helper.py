@@ -11,10 +11,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from catalog_data import CATEGORIES
+from catalog_data import get_categories
 from scanner import get_exe_version_info
-
-VALID_CAT_IDS = {c["id"] for c in CATEGORIES if c["id"] != "all"}
 
 CAT_ALIAS_MAP = {
     "创意设计": "creative",
@@ -146,7 +144,7 @@ def collect_local_clues(app: Dict[str, Any]) -> Dict[str, Any]:
 def build_ai_prompt(app: Dict[str, Any]) -> Dict[str, Any]:
     """Generate a copy-paste-ready prompt for Web LLMs."""
     clues = collect_local_clues(app)
-    cat_list = " / ".join(f'{c["id"]}({c["name"]})' for c in CATEGORIES if c["id"] != "all")
+    cat_list = " / ".join(f'{c["id"]}({c["name"]})' for c in get_categories() if c["id"] != "all")
 
     clue_lines = [
         f"- 目录/文件名: {clues['folder']}",
@@ -304,13 +302,14 @@ def _try_parse_json(raw_text: str) -> Dict[str, Any]:
 def _normalize_category(val: Any) -> str:
     if not val:
         return ""
+    valid_cat_ids = {c["id"] for c in get_categories() if c["id"] != "all"}
     s = str(val).strip()
     low = s.lower()
-    if low in VALID_CAT_IDS:
+    if low in valid_cat_ids:
         return low
     # Handle formats like "creative(创意设计)"
     m = re.match(r"([a-z]+)", low)
-    if m and m.group(1) in VALID_CAT_IDS:
+    if m and m.group(1) in valid_cat_ids:
         return m.group(1)
     for k, target in CAT_ALIAS_MAP.items():
         if k in low or k in s:

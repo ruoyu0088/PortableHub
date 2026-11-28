@@ -17,7 +17,13 @@ import win32con
 import win32gui
 import win32ui
 
-from catalog_data import BIN_SUITES, CATALOG, IGNORED_DIRS, MULTI_APP_DIRS
+from catalog_data import (
+    get_bin_suites,
+    get_catalog,
+    get_catalog_mtime,
+    get_ignored_dirs,
+    get_multi_app_dirs,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 APPS_ROOT = BASE_DIR.parent
@@ -64,17 +70,19 @@ def normalize_token(s: str) -> str:
     return t
 
 
-_CATALOG_INDEX_CACHE: Optional[Dict[str, Dict[str, str]]] = None
+_CATALOG_INDEX_CACHE: Tuple[float, Optional[Dict[str, Dict[str, str]]]] = (-1.0, None)
 
 
 def _get_catalog_indexes() -> Dict[str, Dict[str, str]]:
     global _CATALOG_INDEX_CACHE
-    if _CATALOG_INDEX_CACHE is not None:
-        return _CATALOG_INDEX_CACHE
+    mtime = get_catalog_mtime()
+    if _CATALOG_INDEX_CACHE[1] is not None and _CATALOG_INDEX_CACHE[0] == mtime:
+        return _CATALOG_INDEX_CACHE[1]
+    catalog = get_catalog()
     by_exe: Dict[str, str] = {}
     by_name: Dict[str, str] = {}
     by_dir: Dict[str, str] = {}
-    for k, meta in CATALOG.items():
+    for k, meta in catalog.items():
         exe = meta.get("exe") or ""
         if exe:
             nt = normalize_token(Path(exe).stem)
@@ -86,8 +94,9 @@ def _get_catalog_indexes() -> Dict[str, Dict[str, str]]:
         dk = normalize_token(k.split("::")[-1])
         if dk and dk not in by_dir:
             by_dir[dk] = k
-    _CATALOG_INDEX_CACHE = {"exe": by_exe, "name": by_name, "dir": by_dir}
-    return _CATALOG_INDEX_CACHE
+    idx = {"exe": by_exe, "name": by_name, "dir": by_dir}
+    _CATALOG_INDEX_CACHE = (mtime, idx)
+    return idx
 
 
 def match_catalog_entry(
@@ -97,38 +106,39 @@ def match_catalog_entry(
     suite_catalog_key: str = "",
 ) -> Tuple[str, Dict[str, Any]]:
     """
-    Match a discovered app against CATALOG using multi-dimensional identity
+    Match a discovered app against external catalog.json using multi-dimensional identity
     (exact key -> suite hint -> normalized exe -> PE ProductName -> normalized folder).
     """
-    if entry_key in CATALOG:
-        return entry_key, CATALOG[entry_key]
-    if suite_catalog_key and suite_catalog_key in CATALOG:
-        return suite_catalog_key, CATALOG[suite_catalog_key]
+    catalog = get_catalog()
+    if entry_key in catalog:
+        return entry_key, catalog[entry_key]
+    if suite_catalog_key and suite_catalog_key in catalog:
+        return suite_catalog_key, catalog[suite_catalog_key]
 
     idx = _get_catalog_indexes()
     if exe_path:
         nt_exe = normalize_token(exe_path.stem)
         if nt_exe and nt_exe in idx["exe"]:
             ck = idx["exe"][nt_exe]
-            return ck, CATALOG[ck]
+            return ck, catalog[ck]
     pn = pe_info.get("ProductName", "")
     if pn and "shimgen" not in pn.lower():
         nt_pn = normalize_token(pn)
         if nt_pn and nt_pn in idx["name"]:
             ck = idx["name"][nt_pn]
-            return ck, CATALOG[ck]
+            return ck, catalog[ck]
         if nt_pn and nt_pn in idx["dir"]:
             ck = idx["dir"][nt_pn]
-            return ck, CATALOG[ck]
+            return ck, catalog[ck]
 
     raw_name = entry_key.split("::")[-1]
     nt_dir = normalize_token(raw_name)
     if nt_dir and nt_dir in idx["dir"]:
         ck = idx["dir"][nt_dir]
-        return ck, CATALOG[ck]
+        return ck, catalog[ck]
     if nt_dir and nt_dir in idx["name"]:
         ck = idx["name"][nt_dir]
-        return ck, CATALOG[ck]
+        return ck, catalog[ck]
     return "", {}
 
 
@@ -603,8 +613,8 @@ def discover_multi_app_dir(container_dir: Path) -> List[Dict[str, Any]]:
     targets: List[Dict[str, Any]] = []
     used: set = set()
 
-    # 1. Known suites
-    for suite_id, cfg in BIN_SUITES.items():
+    # 1. Known suites (loaded from config/app_config.json)
+    for suite_id, cfg in get_bin_suites().items():
         members_set = {m.lower() for m in cfg.get("members", set())}
         matched = [f for f in exes if f.stem.lower() in members_set and f not in used]
         if not matched:
@@ -698,16 +708,18 @@ def discover_multi_app_dir(container_dir: Path) -> List[Dict[str, Any]]:
 
 
 def discover_all_targets() -> List[Dict[str, Any]]:
-    """Discover all top-level portable apps AND individual apps inside MULTI_APP_DIRS (e.g. bin/)."""
+    """Discover all top-level portable apps AND individual apps inside multi-app dirs (config/app_config.json)."""
+    ignored_dirs = get_ignored_dirs()
+    multi_app_dirs = get_multi_app_dirs()
     targets: List[Dict[str, Any]] = []
     entries = sorted(APPS_ROOT.iterdir(), key=lambda p: p.name.lower())
     for entry in entries:
         folder_name = entry.name
-        if folder_name in IGNORED_DIRS:
+        if folder_name in ignored_dirs:
             continue
         if entry.is_file() and entry.suffix.lower() not in (".exe",):
             continue
-        if entry.is_dir() and folder_name in MULTI_APP_DIRS:
+        if entry.is_dir() and folder_name in multi_app_dirs:
             targets.extend(discover_multi_app_dir(entry))
             continue
         targets.append(
@@ -771,9 +783,10 @@ def scan_apps(
     found_keys = {t["entry_key"] for t in targets}
     top_level_catalog_names = set()
 
-    # Check if we have split MULTI_APP_DIRS entries — if so, retire legacy monolithic container key (e.g. "bin")
+    # Check if we have split multi-app entries — if so, retire legacy monolithic container key (e.g. "bin")
+    multi_app_dirs = get_multi_app_dirs()
     retired_containers = [
-        c for c in MULTI_APP_DIRS if c in existing_apps and any(k.startswith(f"{c}::") for k in found_keys)
+        c for c in multi_app_dirs if c in existing_apps and any(k.startswith(f"{c}::") for k in found_keys)
     ]
 
     added_list: List[Dict[str, str]] = []
@@ -806,7 +819,7 @@ def scan_apps(
             exe_path: Optional[Path] = target["exe_path"]
         else:
             # Preliminary catalog hint by exact folder name first, else heuristic exe finder
-            prelim_meta = CATALOG.get(entry_key, {})
+            prelim_meta = get_catalog().get(entry_key, {})
             exe_path = find_primary_exe(entry, prelim_meta)
             if saved.get("exe_rel"):
                 custom_exe = entry / saved["exe_rel"] if entry.is_dir() else entry

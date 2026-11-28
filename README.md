@@ -6,6 +6,11 @@
 - 双击上级目录的 `C:\portable_apps\启动软件管理器.bat`，或直接运行本目录下的 `start.bat`。
 - 默认使用 `C:\pixi_env\.pixi\envs\default\python.exe` 启动 FastAPI 服务并自动打开浏览器访问 `http://127.0.0.1:8765`。
 
+## 数据与配置分离
+- `config/app_config.json`：分类列表、扫描忽略目录、多应用目录（如 `bin`）、套件聚合规则与纯 CLI 目录名单（支持热重载，修改后无需重启服务）。
+- `config/catalog.json`：全部内置软件档案知识库（独立于 Python 源码）。
+- `data/apps_db.json`：本机运行时扫描库、用户自定义编辑、AI 补全资料与设置（已加入 `.gitignore`）。
+
 ## 核心特性
 - **本地扫描与版本探测** (`scanner.py`)：自动扫描便携应用、探测 PE/CLI/文件名版本（自动绕过 Chocolatey/Scoop 垫片）、提取高清 `.exe` 图标与磁盘占用。
 - **并发最新版本检查** (`updater.py`)：支持 GitHub Releases API、无频率限制的 302 Redirect / Atom Feed 降级，以及官网正则与官方公开 API 解析。

@@ -23,7 +23,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from ai_helper import build_ai_prompt, extract_ai_fields
-from catalog_data import CATEGORIES
+from catalog_data import get_categories
 from scanner import (
     APPS_ROOT,
     SCREENSHOTS_DIR,
@@ -168,7 +168,7 @@ async def get_apps():
         "has_github_token": bool(settings.get("github_token")),
     }
     return {
-        "categories": CATEGORIES,
+        "categories": get_categories(),
         "apps": apps_list,
         "stats": _compute_stats(db),
         "settings": safe_settings,
