@@ -1,0 +1,646 @@
+"""
+PortableHub - FastAPI 后端主服务
+运行方式: C:\\pixi_env\\.pixi\\envs\\default\\python.exe server.py
+"""
+import asyncio
+from contextlib import asynccontextmanager
+import hashlib
+import os
+import shutil
+import subprocess
+import time
+from io import BytesIO
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+from pydantic import BaseModel
+
+from ai_helper import build_ai_prompt, extract_ai_fields
+from catalog_data import CATEGORIES
+from scanner import (
+    APPS_ROOT,
+    SCREENSHOTS_DIR,
+    STATIC_DIR,
+    format_size,
+    load_saved_db,
+    save_db,
+    scan_all_apps,
+)
+from screenshots import USER_AGENT as SHOT_UA
+from screenshots import fetch_screenshots_for_app
+from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
+from updater import USER_AGENT as UPD_UA
+from updater import check_single_app_update
+
+HOST = "127.0.0.1"
+PORT = 8765
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Start listening immediately (<0.5s); refresh metadata in background
+    async def _bg_refresh():
+        db = load_saved_db()
+        compute_sizes = not bool(db.get("apps"))
+        async with _DB_LOCK:
+            await asyncio.to_thread(scan_all_apps, compute_sizes, True)
+
+    asyncio.create_task(_bg_refresh())
+    yield
+
+
+app = FastAPI(title="PortableHub", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount static assets
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+# In-memory background task tracker for live UI progress bars
+TASK_STATE: Dict[str, Any] = {
+    "update_all": {"running": False, "total": 0, "done": 0, "current": "", "updated_found": 0, "started_at": 0},
+    "screenshots_all": {"running": False, "total": 0, "done": 0, "current": "", "fetched": 0, "started_at": 0},
+}
+
+_DB_LOCK = asyncio.Lock()
+
+
+class AppUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    subtitle: Optional[str] = None
+    category: Optional[str] = None
+    tags: Optional[List[str]] = None
+    homepage: Optional[str] = None
+    repo_url: Optional[str] = None
+    github_repo: Optional[str] = None
+    update_source: Optional[str] = None
+    update_url: Optional[str] = None
+    update_regex: Optional[str] = None
+    exe_rel: Optional[str] = None
+    manual_version: Optional[str] = None
+    license: Optional[str] = None
+    tech_stack: Optional[str] = None
+    summary: Optional[str] = None
+    description: Optional[str] = None
+    features: Optional[List[str]] = None
+    use_cases: Optional[str] = None
+    notes: Optional[str] = None
+    favorite: Optional[bool] = None
+
+
+class SettingsPayload(BaseModel):
+    github_token: Optional[str] = None
+    theme: Optional[str] = None
+
+
+class DeleteScreenshotPayload(BaseModel):
+    url: str
+
+
+class AiReplyPayload(BaseModel):
+    raw_text: str
+    auto_check_update: bool = True
+    auto_fetch_screenshots: bool = True
+
+
+def _compute_stats(db: Dict[str, Any]) -> Dict[str, Any]:
+    apps_list = list(db.get("apps", {}).values())
+    total_size = sum(a.get("size_bytes", 0) for a in apps_list)
+    updates_avail = sum(1 for a in apps_list if a.get("update_status") == "update_available")
+    up_to_date = sum(1 for a in apps_list if a.get("update_status") == "up_to_date")
+    favorites = sum(1 for a in apps_list if a.get("favorite"))
+    with_shots = sum(
+        1 for a in apps_list if a.get("local_screenshots") or a.get("remote_screenshots")
+    )
+    cat_counts: Dict[str, int] = {"all": len(apps_list)}
+    for a in apps_list:
+        c = a.get("category", "system")
+        cat_counts[c] = cat_counts.get(c, 0) + 1
+    return {
+        "total_apps": len(apps_list),
+        "updates_available": updates_avail,
+        "up_to_date": up_to_date,
+        "favorites": favorites,
+        "with_screenshots": with_shots,
+        "total_size_bytes": total_size,
+        "total_size_human": format_size(total_size),
+        "category_counts": cat_counts,
+        "apps_root": str(APPS_ROOT),
+        "last_scan": db.get("last_scan", 0),
+    }
+
+
+@app.get("/")
+async def index():
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/api/health")
+async def health():
+    return {"ok": True, "app": "PortableHub", "root": str(APPS_ROOT)}
+
+
+@app.get("/api/apps")
+async def get_apps():
+    db = load_saved_db()
+    if not db.get("apps"):
+        db = await asyncio.to_thread(scan_all_apps, True, True)
+    apps_list = sorted(
+        db.get("apps", {}).values(),
+        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
+    )
+    settings = db.get("settings", {})
+    # Mask github token slightly in response, just indicate whether set
+    safe_settings = {
+        "theme": settings.get("theme", "cyber"),
+        "has_github_token": bool(settings.get("github_token")),
+    }
+    return {
+        "categories": CATEGORIES,
+        "apps": apps_list,
+        "stats": _compute_stats(db),
+        "settings": safe_settings,
+        "tasks": TASK_STATE,
+    }
+
+
+@app.post("/api/scan")
+async def rescan_apps():
+    async with _DB_LOCK:
+        db = await asyncio.to_thread(scan_all_apps, True, True)
+    apps_list = sorted(
+        db.get("apps", {}).values(),
+        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
+    )
+    return {"ok": True, "apps": apps_list, "stats": _compute_stats(db)}
+
+
+@app.get("/api/tasks/status")
+async def get_tasks_status():
+    return TASK_STATE
+
+
+@app.post("/api/apps/{folder}/launch")
+async def launch_app(folder: str):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        item = db.get("apps", {}).get(folder)
+        if not item:
+            raise HTTPException(status_code=404, detail="未找到该应用程序")
+        exe_path = item.get("exe_path")
+        if not exe_path or not Path(exe_path).is_file():
+            raise HTTPException(status_code=400, detail="该目录未配置可执行文件，请先点击打开目录或编辑启动路径")
+
+        exe_p = Path(exe_path)
+        try:
+            if exe_p.suffix.lower() in (".bat", ".cmd"):
+                subprocess.Popen(
+                    ["cmd", "/c", "start", "", str(exe_p)],
+                    cwd=str(exe_p.parent),
+                    shell=False,
+                )
+            else:
+                os.startfile(str(exe_p))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"启动失败: {e}")
+
+        item["launch_count"] = int(item.get("launch_count", 0)) + 1
+        item["last_launched"] = time.time()
+        save_db(db)
+        return {"ok": True, "launch_count": item["launch_count"], "last_launched": item["last_launched"]}
+
+
+def _find_doublecmd(db: Dict[str, Any]) -> Optional[Path]:
+    """Locate portable or PATH-installed Double Commander if available."""
+    direct = APPS_ROOT / "doublecmd" / "doublecmd.exe"
+    if direct.is_file():
+        return direct
+    for item in db.get("apps", {}).values():
+        ep = item.get("exe_path") or ""
+        if ep.lower().endswith("doublecmd.exe") and Path(ep).is_file():
+            return Path(ep)
+    found = shutil.which("doublecmd") or shutil.which("doublecmd.exe")
+    if found and Path(found).is_file():
+        return Path(found)
+    return None
+
+
+@app.post("/api/apps/{folder}/open-folder")
+async def open_app_folder(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    target = Path(item["path"])
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="路径不存在")
+    try:
+        dc_exe = _find_doublecmd(db)
+        if dc_exe:
+            open_dir = target.parent if target.is_file() else target
+            subprocess.Popen(
+                [str(dc_exe), "-C", "-T", str(open_dir)],
+                cwd=str(dc_exe.parent),
+            )
+            return {"ok": True, "opener": "doublecmd"}
+
+        if target.is_file():
+            subprocess.Popen(["explorer", f"/select,{target}"])
+        else:
+            os.startfile(str(target))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"打开目录失败: {e}")
+    return {"ok": True, "opener": "explorer"}
+
+
+@app.post("/api/apps/{folder}/favorite")
+async def toggle_favorite(folder: str):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        item = db.get("apps", {}).get(folder)
+        if not item:
+            raise HTTPException(status_code=404, detail="未找到该应用程序")
+        item["favorite"] = not bool(item.get("favorite", False))
+        save_db(db)
+        return {"ok": True, "favorite": item["favorite"], "stats": _compute_stats(db)}
+
+
+@app.put("/api/apps/{folder}")
+async def update_app_info(folder: str, payload: AppUpdatePayload):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        item = db.get("apps", {}).get(folder)
+        if not item:
+            raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+        data = payload.model_dump(exclude_none=True)
+        for k, v in data.items():
+            item[k] = v
+
+        # Update exe_path if exe_rel changed
+        if "exe_rel" in data:
+            base = Path(item["path"])
+            if base.is_dir():
+                cand = base / data["exe_rel"] if data["exe_rel"] else None
+                item["exe_path"] = str(cand) if cand and cand.is_file() else ""
+        if "manual_version" in data and data["manual_version"]:
+            item["local_version"] = data["manual_version"]
+
+        save_db(db)
+        return {"ok": True, "app": item, "stats": _compute_stats(db)}
+
+
+@app.post("/api/apps/{folder}/check-update")
+async def check_one_update(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    token = db.get("settings", {}).get("github_token", "")
+    res = await check_single_app_update(item, token=token)
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        if folder in db.get("apps", {}):
+            db["apps"][folder].update(res)
+            save_db(db)
+            updated_app = db["apps"][folder]
+        else:
+            updated_app = {**item, **res}
+        return {"ok": True, "app": updated_app, "stats": _compute_stats(db)}
+
+
+async def _run_update_all_background():
+    state = TASK_STATE["update_all"]
+    try:
+        db = load_saved_db()
+        token = db.get("settings", {}).get("github_token", "")
+        apps_list = list(db.get("apps", {}).values())
+        state.update(
+            {
+                "running": True,
+                "total": len(apps_list),
+                "done": 0,
+                "current": "正在初始化并发引擎...",
+                "updated_found": 0,
+                "started_at": time.time(),
+            }
+        )
+
+        sem = asyncio.Semaphore(8)
+        async with httpx.AsyncClient(
+            headers={"User-Agent": UPD_UA}, follow_redirects=True, timeout=15.0
+        ) as client:
+
+            async def worker(a: Dict[str, Any]):
+                async with sem:
+                    state["current"] = a["name"]
+                    res = await check_single_app_update(a, token=token, client=client)
+                    async with _DB_LOCK:
+                        cur_db = load_saved_db()
+                        if a["folder"] in cur_db.get("apps", {}):
+                            cur_db["apps"][a["folder"]].update(res)
+                            save_db(cur_db)
+                    state["done"] += 1
+                    if res.get("update_status") == "update_available":
+                        state["updated_found"] += 1
+
+            await asyncio.gather(*(worker(a) for a in apps_list))
+    finally:
+        state["running"] = False
+        state["current"] = "检查完成"
+
+
+@app.post("/api/check-updates-all")
+async def start_check_updates_all():
+    if TASK_STATE["update_all"]["running"]:
+        return {"ok": True, "already_running": True, "state": TASK_STATE["update_all"]}
+    asyncio.create_task(_run_update_all_background())
+    return {"ok": True, "started": True}
+
+
+@app.post("/api/apps/{folder}/fetch-screenshots")
+async def fetch_one_screenshots(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+    local_shots = await fetch_screenshots_for_app(item, max_images=3)
+    async with _DB_LOCK:
+        db = load_saved_db()
+        if folder in db.get("apps", {}):
+            db["apps"][folder]["local_screenshots"] = local_shots
+            save_db(db)
+            item = db["apps"][folder]
+    return {"ok": True, "app": item, "local_screenshots": local_shots}
+
+
+async def _run_screenshots_all_background():
+    state = TASK_STATE["screenshots_all"]
+    try:
+        db = load_saved_db()
+        apps_list = list(db.get("apps", {}).values())
+        state.update(
+            {
+                "running": True,
+                "total": len(apps_list),
+                "done": 0,
+                "current": "正在拉取真实项目截图...",
+                "fetched": 0,
+                "started_at": time.time(),
+            }
+        )
+
+        sem = asyncio.Semaphore(6)
+        async with httpx.AsyncClient(
+            headers={"User-Agent": SHOT_UA}, follow_redirects=True, timeout=15.0
+        ) as client:
+
+            async def worker(a: Dict[str, Any]):
+                async with sem:
+                    state["current"] = a["name"]
+                    shots = await fetch_screenshots_for_app(a, max_images=2, client=client)
+                    if shots:
+                        state["fetched"] += 1
+                    async with _DB_LOCK:
+                        cur_db = load_saved_db()
+                        if a["folder"] in cur_db.get("apps", {}):
+                            cur_db["apps"][a["folder"]]["local_screenshots"] = shots
+                            save_db(cur_db)
+                    state["done"] += 1
+
+            await asyncio.gather(*(worker(a) for a in apps_list))
+    finally:
+        state["running"] = False
+        state["current"] = "截图同步完成"
+
+
+@app.post("/api/fetch-screenshots-all")
+async def start_fetch_screenshots_all():
+    if TASK_STATE["screenshots_all"]["running"]:
+        return {"ok": True, "already_running": True, "state": TASK_STATE["screenshots_all"]}
+    asyncio.create_task(_run_screenshots_all_background())
+    return {"ok": True, "started": True}
+
+
+@app.post("/api/apps/{folder}/upload-screenshot")
+async def upload_screenshot(folder: str, request: Request):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+    content = await request.body()
+    if not content:
+        raise HTTPException(status_code=400, detail="未收到图片数据")
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片体积不能超过 15MB")
+
+    try:
+        img = Image.open(BytesIO(content))
+        if img.width > 1600:
+            new_h = int(img.height * (1600 / img.width))
+            img = img.resize((1600, new_h), Image.Resampling.LANCZOS)
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGB")
+        digest = hashlib.md5(content + str(time.time()).encode()).hexdigest()[:8]
+        out_name = f"{item['id']}__user_{digest}.webp"
+        out_path = SCREENSHOTS_DIR / out_name
+        img.save(out_path, "WEBP", quality=90)
+        rel_url = f"/static/screenshots/{out_name}"
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"无效的图片文件: {e}")
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        cur = db["apps"][folder]
+        shots = cur.get("local_screenshots", [])
+        shots.insert(0, rel_url)
+        cur["local_screenshots"] = shots
+        save_db(db)
+        return {"ok": True, "url": rel_url, "app": cur}
+
+
+@app.post("/api/apps/{folder}/delete-screenshot")
+async def delete_screenshot(folder: str, payload: DeleteScreenshotPayload):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        item = db.get("apps", {}).get(folder)
+        if not item:
+            raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+        url = payload.url
+        if url.startswith("/static/screenshots/"):
+            fname = Path(url).name
+            fp = SCREENSHOTS_DIR / fname
+            if fp.is_file() and fname.startswith(f"{item['id']}__"):
+                try:
+                    fp.unlink()
+                except OSError:
+                    pass
+            item["local_screenshots"] = [u for u in item.get("local_screenshots", []) if u != url]
+        else:
+            item["remote_screenshots"] = [u for u in item.get("remote_screenshots", []) if u != url]
+
+        save_db(db)
+        return {"ok": True, "app": item}
+
+
+@app.get("/api/apps/{folder}/ai-prompt")
+async def get_app_ai_prompt(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    res = await asyncio.to_thread(build_ai_prompt, item)
+    return {"ok": True, **res}
+
+
+@app.post("/api/apps/{folder}/parse-ai-reply")
+async def parse_app_ai_reply(folder: str, payload: AiReplyPayload):
+    db = load_saved_db()
+    if folder not in db.get("apps", {}):
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    try:
+        parsed = extract_ai_fields(payload.raw_text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, **parsed}
+
+
+@app.post("/api/apps/{folder}/import-ai-reply")
+async def import_app_ai_reply(folder: str, payload: AiReplyPayload):
+    try:
+        parsed = extract_ai_fields(payload.raw_text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    fields = parsed["fields"]
+    async with _DB_LOCK:
+        db = load_saved_db()
+        item = db.get("apps", {}).get(folder)
+        if not item:
+            raise HTTPException(status_code=404, detail="未找到该应用程序")
+        for k, v in fields.items():
+            item[k] = v
+        item["ai_imported"] = True
+        token = db.get("settings", {}).get("github_token", "")
+        save_db(db)
+        snapshot = dict(item)
+
+    extra_notes = []
+    # Optional post-import automation: check latest version & fetch screenshots
+    upd_res = None
+    if payload.auto_check_update and snapshot.get("update_source") in ("github_release", "web_regex"):
+        try:
+            upd_res = await check_single_app_update(snapshot, token=token)
+            extra_notes.append("已完成最新版本检查")
+        except Exception:
+            pass
+
+    shots_res = None
+    if payload.auto_fetch_screenshots and (snapshot.get("github_repo") or snapshot.get("remote_screenshots")):
+        try:
+            shots_res = await fetch_screenshots_for_app(snapshot, max_images=3)
+            if shots_res:
+                extra_notes.append(f"已缓存 {len(shots_res)} 张截图")
+        except Exception:
+            pass
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        cur = db["apps"][folder]
+        if upd_res:
+            cur.update(upd_res)
+        if shots_res is not None:
+            cur["local_screenshots"] = shots_res
+        save_db(db)
+        return {
+            "ok": True,
+            "app": cur,
+            "stats": _compute_stats(db),
+            "warnings": parsed["warnings"],
+            "field_count": parsed["field_count"],
+            "post_actions": extra_notes,
+        }
+
+
+@app.post("/api/shortcuts/create-all")
+async def api_create_all_shortcuts():
+    db = load_saved_db()
+    apps_list = list(db.get("apps", {}).values())
+    res = await asyncio.to_thread(create_all_shortcuts, apps_list, False)
+    return res
+
+
+@app.post("/api/apps/{folder}/shortcut")
+async def api_create_single_shortcut(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    try:
+        res = await asyncio.to_thread(create_shortcut_for_app, item)
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"创建快捷方式失败: {e}")
+
+
+@app.post("/api/shortcuts/open-dir")
+async def api_open_shortcuts_dir():
+    SHORTCUTS_DIR.mkdir(parents=True, exist_ok=True)
+    db = load_saved_db()
+    dc_exe = _find_doublecmd(db)
+    try:
+        if dc_exe:
+            subprocess.Popen(
+                [str(dc_exe), "-C", "-T", str(SHORTCUTS_DIR)],
+                cwd=str(dc_exe.parent),
+            )
+            return {"ok": True, "opener": "doublecmd"}
+        os.startfile(str(SHORTCUTS_DIR))
+        return {"ok": True, "opener": "explorer"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"打开目录失败: {e}")
+
+
+@app.put("/api/settings")
+async def update_settings(payload: SettingsPayload):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        settings = db.setdefault("settings", {})
+        if payload.github_token is not None:
+            settings["github_token"] = payload.github_token.strip()
+        if payload.theme is not None:
+            settings["theme"] = payload.theme
+        save_db(db)
+        return {
+            "ok": True,
+            "settings": {
+                "theme": settings.get("theme", "cyber"),
+                "has_github_token": bool(settings.get("github_token")),
+            },
+        }
+
+
+if __name__ == "__main__":
+    print(f"====================================================")
+    print(f"  PortableHub 便携应用管理中心已启动")
+    print(f"  访问地址: http://{HOST}:{PORT}")
+    print(f"  管理目录: {APPS_ROOT}")
+    print(f"====================================================")
+    uvicorn.run(app, host=HOST, port=PORT, log_level="info")

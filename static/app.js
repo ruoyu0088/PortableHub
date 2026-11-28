@@ -1,0 +1,1235 @@
+/* ==========================================================================
+   PortableHub Frontend Controller
+   ========================================================================== */
+
+const STATE = {
+  apps: [],
+  categories: [],
+  stats: {},
+  settings: { theme: "cyber", has_github_token: false },
+  category: "all",
+  status: "all",
+  sort: "default",
+  search: "",
+  viewMode: localStorage.getItem("ph_view") || "grid",
+  activeDetailFolder: null,
+  activeGalleryIdx: 0,
+  uploadTargetFolder: null,
+  pollTimer: null,
+};
+
+const CAT_MAP = {};
+
+// ---------- Helpers ----------
+function esc(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getAllScreenshots(app) {
+  const local = Array.isArray(app.local_screenshots) ? app.local_screenshots : [];
+  const remote = Array.isArray(app.remote_screenshots) ? app.remote_screenshots : [];
+  const combined = [...local];
+  for (const r of remote) {
+    if (r && !combined.includes(r)) combined.push(r);
+  }
+  return combined;
+}
+
+function formatDate(ts) {
+  if (!ts) return "从未";
+  const d = new Date(ts * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function showToast(msg, type = "info") {
+  const box = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  const icon = type === "success" ? "✓" : type === "error" ? "✕" : "✦";
+  el.innerHTML = `<span style="font-weight:800">${icon}</span><span>${esc(msg)}</span>`;
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(20px)";
+    el.style.transition = "all 0.25s ease";
+    setTimeout(() => el.remove(), 260);
+  }, 3400);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `请求失败 (${res.status})`);
+  }
+  return data;
+}
+
+// ---------- Init & Data Loading ----------
+async function loadData(silent = false) {
+  try {
+    const data = await api("/api/apps");
+    STATE.apps = data.apps || [];
+    STATE.categories = data.categories || [];
+    STATE.stats = data.stats || {};
+    STATE.settings = data.settings || STATE.settings;
+
+    STATE.categories.forEach((c) => (CAT_MAP[c.id] = c));
+
+    const savedTheme = localStorage.getItem("ph_theme") || STATE.settings.theme || "cyber";
+    applyTheme(savedTheme, false);
+
+    renderStats();
+    renderCategories();
+    renderApps();
+
+    if (STATE.activeDetailFolder) {
+      const still = STATE.apps.find((a) => a.folder === STATE.activeDetailFolder);
+      if (still) renderDetailModal(still);
+    }
+
+    if (data.tasks && (data.tasks.update_all?.running || data.tasks.screenshots_all?.running)) {
+      startTaskPolling();
+    }
+  } catch (e) {
+    if (!silent) showToast(`加载失败: ${e.message}`, "error");
+  }
+}
+
+function renderStats() {
+  const s = STATE.stats;
+  document.getElementById("rootPathLabel").textContent = s.apps_root || "C:\\portable_apps";
+  document.getElementById("statTotal").textContent = s.total_apps ?? 0;
+  document.getElementById("statUpdates").textContent = s.updates_available ?? 0;
+  document.getElementById("statFavs").textContent = s.favorites ?? 0;
+  document.getElementById("statDisk").textContent = s.total_size_human || "--";
+}
+
+function renderCategories() {
+  const wrap = document.getElementById("categoryPills");
+  const counts = STATE.stats.category_counts || {};
+  wrap.innerHTML = STATE.categories
+    .map((c) => {
+      const cnt = counts[c.id] ?? 0;
+      const active = STATE.category === c.id ? "active" : "";
+      return `
+        <button class="cat-pill ${active}" onclick="selectCategory('${esc(c.id)}')">
+          <span class="cat-dot" style="background:${esc(c.color)}"></span>
+          <span>${esc(c.name)}</span>
+          <span class="cat-count">${cnt}</span>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function matchesSearchQuery(a, q) {
+  if (!q) return true;
+  const hay = [
+    a.name,
+    a.folder,
+    a.exe_rel,
+    a.subtitle,
+    a.summary,
+    a.description,
+    a.tech_stack,
+    a.license,
+    a.notes,
+    ...(a.tags || []),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q);
+}
+
+function sortApps(list) {
+  return list.sort((a, b) => {
+    switch (STATE.sort) {
+      case "name":
+        return a.name.localeCompare(b.name, "zh-CN");
+      case "updates": {
+        const rank = (x) => (x.update_status === "update_available" ? 0 : x.favorite ? 1 : 2);
+        return rank(a) - rank(b) || a.name.localeCompare(b.name);
+      }
+      case "size":
+        return (b.size_bytes || 0) - (a.size_bytes || 0);
+      case "recent":
+        return (b.mtime || 0) - (a.mtime || 0);
+      case "launches":
+        return (b.launch_count || 0) - (a.launch_count || 0) || a.name.localeCompare(b.name);
+      default:
+        return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name, "zh-CN");
+    }
+  });
+}
+
+function getFilteredApps() {
+  const q = STATE.search.trim().toLowerCase();
+  const hasFacetFilter = STATE.category !== "all" || STATE.status !== "all";
+
+  let list = STATE.apps.filter((a) => {
+    if (STATE.category !== "all" && a.category !== STATE.category) return false;
+    if (STATE.status === "favorite" && !a.favorite) return false;
+    if (STATE.status === "update_available" && a.update_status !== "update_available") return false;
+    if (STATE.status === "up_to_date" && a.update_status !== "up_to_date") return false;
+    if (STATE.status === "unchecked" && a.update_status !== "unchecked") return false;
+    return matchesSearchQuery(a, q);
+  });
+
+  // If user is searching and active category/status filter hid all matches, auto-fallback to global search!
+  let globalFallback = false;
+  let globalMatchCount = list.length;
+  if (q && hasFacetFilter) {
+    const globalList = STATE.apps.filter((a) => matchesSearchQuery(a, q));
+    globalMatchCount = globalList.length;
+    if (list.length === 0 && globalList.length > 0) {
+      list = globalList;
+      globalFallback = true;
+    }
+  }
+
+  return {
+    list: sortApps(list),
+    globalFallback,
+    globalMatchCount,
+    hasFacetFilter,
+  };
+}
+
+function versionBadgesHtml(app) {
+  const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
+  let statusPill = "";
+  if (app.update_status === "update_available") {
+    statusPill = `<span class="ver-pill update-hot" title="发现新版本！">NEW → v${esc(app.latest_version)}</span>`;
+  } else if (app.update_status === "up_to_date") {
+    statusPill = `<span class="ver-pill latest-ok" title="已是最新版本">✓ 最新${app.latest_version ? " v" + esc(app.latest_version) : ""}</span>`;
+  } else if (app.update_status === "ahead") {
+    statusPill = `<span class="ver-pill ahead" title="本地版本高于最新稳定版">⚡ 超前 (最新 v${esc(app.latest_version)})</span>`;
+  } else if (app.update_status === "error") {
+    statusPill = `<span class="ver-pill err" title="${esc(app.check_error)}">检查失败</span>`;
+  } else if (app.latest_version) {
+    statusPill = `<span class="ver-pill">最新 v${esc(app.latest_version)}</span>`;
+  }
+  return `
+    <span class="ver-pill" title="本地探测版本">${local}</span>
+    ${statusPill}
+    <span class="size-chip">${esc(app.size_human || "")}</span>
+  `;
+}
+
+function buildFallbackBanner(app) {
+  const initials = (app.name || app.folder).replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, "").slice(0, 4).toUpperCase();
+  return `
+    <div class="card-banner-fallback" style="--card-accent:${esc(app.accent || "#00f0ff")}">
+      <div class="fallback-monogram">${esc(initials)}</div>
+      <div class="fallback-sub">${esc(app.tech_stack || app.folder)}</div>
+    </div>
+  `;
+}
+
+function onBannerImgError(imgEl) {
+  const wrap = imgEl.parentElement;
+  if (!wrap) return;
+  const fallback = wrap.querySelector(".fallback-holder");
+  imgEl.style.display = "none";
+  if (fallback) fallback.classList.remove("hidden");
+}
+
+function renderApps() {
+  const container = document.getElementById("appsContainer");
+  container.className = STATE.viewMode === "list" ? "apps-grid list-mode" : "apps-grid";
+  document.getElementById("viewGrid").classList.toggle("active", STATE.viewMode === "grid");
+  document.getElementById("viewList").classList.toggle("active", STATE.viewMode === "list");
+
+  const { list, globalFallback, globalMatchCount, hasFacetFilter } = getFilteredApps();
+  const rcEl = document.getElementById("resultsCount");
+  if (globalFallback) {
+    rcEl.innerHTML = `当前分类/状态筛选下无结果，已自动展开全局搜索结果（共 <strong>${list.length}</strong> 款） · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">重置分类与状态筛选</a>`;
+  } else if (STATE.search.trim() && hasFacetFilter && globalMatchCount > list.length) {
+    rcEl.innerHTML = `当前筛选下显示 ${list.length} 款（全部应用中共有 ${globalMatchCount} 款匹配） · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">查看全部匹配</a>`;
+  } else {
+    rcEl.textContent = `显示 ${list.length} / ${STATE.apps.length} 款免安装应用程序`;
+  }
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div style="font-size:2rem;margin-bottom:8px;">🛸</div>
+        <div>没有匹配当前筛选条件的便携应用</div>
+        <button class="btn btn-ghost" style="margin-top:14px" onclick="resetFilters()">重置全部筛选</button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list
+    .map((app) => {
+      const cat = CAT_MAP[app.category] || { name: app.category, color: "#00f0ff" };
+      const shots = getAllScreenshots(app);
+      const cover = shots[0] || "";
+      const hasExe = Boolean(app.exe_path);
+      const primaryLink = app.homepage || app.repo_url;
+
+      const bannerInner = cover
+        ? `<img class="card-banner-img" src="${esc(cover)}" alt="${esc(app.name)}" loading="lazy" onerror="onBannerImgError(this)" />
+           <div class="fallback-holder hidden" style="width:100%;height:100%">${buildFallbackBanner(app)}</div>`
+        : buildFallbackBanner(app);
+
+      const iconHtml = app.icon_url
+        ? `<img src="${esc(app.icon_url)}" alt="" loading="lazy" onerror="this.remove()" />`
+        : `<span class="app-icon-letter">${esc((app.name || "?").slice(0, 1).toUpperCase())}</span>`;
+
+      const tagsHtml = (app.tags || [])
+        .slice(0, 4)
+        .map((t) => `<span class="tag">${esc(t)}</span>`)
+        .join("");
+
+      const encFolder = esc(app.folder);
+
+      return `
+        <article class="app-card" data-folder="${encFolder}" onmousemove="cardSpotlight(event, this)" onclick="openDetail('${encFolder}')">
+          <div class="card-banner">
+            ${bannerInner}
+            <div class="banner-scrim"></div>
+            <div class="banner-top-row">
+              <span class="cat-badge">
+                <span class="cat-dot" style="background:${esc(cat.color)}"></span>
+                ${esc(cat.name)}
+              </span>
+              <div class="banner-right-badges">
+                <button class="fav-btn ${app.favorite ? "active" : ""}" title="收藏置顶" onclick="event.stopPropagation(); toggleFavorite('${encFolder}')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="card-header-row">
+              <div class="app-icon-box">${iconHtml}</div>
+              <div class="card-titles">
+                <div class="card-name" title="${esc(app.name)}">${esc(app.name)}</div>
+                <div class="card-subtitle" title="${esc(app.subtitle)}">${esc(app.subtitle)}</div>
+              </div>
+            </div>
+
+            <div class="version-row">${versionBadgesHtml(app)}</div>
+
+            <p class="card-summary">${esc(app.summary)}</p>
+
+            <div class="card-tags">${tagsHtml}</div>
+
+            <div class="card-actions" onclick="event.stopPropagation()">
+              ${
+                hasExe
+                  ? `<button class="btn btn-primary btn-launch" onclick="launchApp('${encFolder}')">
+                      <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                      <span>启动</span>
+                    </button>`
+                  : `<button class="btn btn-ghost btn-launch" onclick="openFolder('${encFolder}')">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                      <span>打开目录</span>
+                    </button>`
+              }
+              <button class="mini-icon-btn" title="打开所在文件夹" onclick="openFolder('${encFolder}')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <button class="mini-icon-btn" title="检查最新版本" onclick="checkSingleUpdate('${encFolder}', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
+              ${
+                primaryLink
+                  ? `<a class="mini-icon-btn" href="${esc(primaryLink)}" target="_blank" rel="noopener" title="访问项目地址">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                    </a>`
+                  : `<button class="mini-icon-btn ai-spark" title="使用网页版 AI 一键补全简介、项目地址与更新源" onclick="openAiModal('${encFolder}')">
+                      ✨
+                    </button>`
+              }
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function cardSpotlight(e, el) {
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+  el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+}
+
+// ---------- Filter / View Controls ----------
+function selectCategory(catId) {
+  STATE.category = catId;
+  renderCategories();
+  renderApps();
+}
+
+function setStatusFilter(st) {
+  STATE.status = st;
+  document.getElementById("statusFilter").value = st;
+  renderApps();
+}
+
+function onFilterChange() {
+  STATE.status = document.getElementById("statusFilter").value;
+  STATE.sort = document.getElementById("sortSelect").value;
+  renderApps();
+}
+
+function setViewMode(mode) {
+  STATE.viewMode = mode;
+  localStorage.setItem("ph_view", mode);
+  renderApps();
+}
+
+function clearFacetFilters() {
+  STATE.category = "all";
+  STATE.status = "all";
+  document.getElementById("statusFilter").value = "all";
+  renderCategories();
+  renderApps();
+}
+
+function resetFilters() {
+  STATE.category = "all";
+  STATE.status = "all";
+  STATE.sort = "default";
+  STATE.search = "";
+  document.getElementById("searchInput").value = "";
+  document.getElementById("statusFilter").value = "all";
+  document.getElementById("sortSelect").value = "default";
+  renderCategories();
+  renderApps();
+}
+
+// ---------- App Actions ----------
+async function launchApp(folder) {
+  try {
+    await api(`/api/apps/${encodeURIComponent(folder)}/launch`, { method: "POST" });
+    showToast(`正在启动 ${folder}...`, "success");
+    loadData(true);
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function openFolder(folder) {
+  try {
+    await api(`/api/apps/${encodeURIComponent(folder)}/open-folder`, { method: "POST" });
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function toggleFavorite(folder) {
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/favorite`, { method: "POST" });
+    const app = STATE.apps.find((a) => a.folder === folder);
+    if (app) app.favorite = res.favorite;
+    if (res.stats) STATE.stats = res.stats;
+    renderStats();
+    renderApps();
+    if (STATE.activeDetailFolder === folder && app) renderDetailModal(app);
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function checkSingleUpdate(folder, btnEl = null) {
+  if (btnEl) {
+    btnEl.classList.add("spin");
+    btnEl.disabled = true;
+  }
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/check-update`, { method: "POST" });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    if (res.stats) STATE.stats = res.stats;
+    renderStats();
+    renderApps();
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+
+    const st = res.app?.update_status;
+    if (st === "update_available") {
+      showToast(`${res.app.name} 发现新版本 v${res.app.latest_version}！`, "success");
+    } else if (st === "up_to_date") {
+      showToast(`${res.app.name} 已是最新版本 (v${res.app.latest_version})`, "success");
+    } else if (st === "error") {
+      showToast(`${res.app.name} 检查失败: ${res.app.check_error}`, "error");
+    } else {
+      showToast(`${res.app.name} 检查完成 (${res.app.latest_version || "无可用更新源"})`);
+    }
+  } catch (e) {
+    showToast(`检查更新失败: ${e.message}`, "error");
+  } finally {
+    if (btnEl) {
+      btnEl.classList.remove("spin");
+      btnEl.disabled = false;
+    }
+  }
+}
+
+async function rescanApps() {
+  const btn = document.getElementById("btnRescan");
+  btn.classList.add("spin");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/scan", { method: "POST" });
+    STATE.apps = res.apps || [];
+    STATE.stats = res.stats || {};
+    renderStats();
+    renderCategories();
+    renderApps();
+    showToast(`目录扫描完成，共收录 ${STATE.apps.length} 款便携应用`, "success");
+  } catch (e) {
+    showToast(`扫描失败: ${e.message}`, "error");
+  } finally {
+    btn.classList.remove("spin");
+    btn.disabled = false;
+  }
+}
+
+async function checkAllUpdates() {
+  try {
+    await api("/api/check-updates-all", { method: "POST" });
+    showToast("已启动并发最新版本检查引擎...");
+    startTaskPolling();
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function fetchAllScreenshots() {
+  try {
+    await api("/api/fetch-screenshots-all", { method: "POST" });
+    showToast("正在后台自动抓取各项目 GitHub 真实截图...");
+    startTaskPolling();
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function createAllShortcuts() {
+  const btn = document.getElementById("btnCreateShortcuts");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api("/api/shortcuts/create-all", { method: "POST" });
+    showToast(
+      `已同步 ${res.total_synced} 个快捷方式到 shortcuts 目录（新建 ${res.created_count}，更新 ${res.updated_count}，跳过 ${res.skipped_count} 个纯命令行/无主程序）`,
+      "success"
+    );
+  } catch (e) {
+    showToast(`生成快捷方式失败: ${e.message}`, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function createSingleShortcut(folder) {
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/shortcut`, { method: "POST" });
+    const verb = res.action === "created" ? "已创建" : "已更新";
+    showToast(`${verb}快捷方式：${res.shortcut_name}（位于 shortcuts 目录）`, "success");
+  } catch (e) {
+    showToast(`创建快捷方式失败: ${e.message}`, "error");
+  }
+}
+
+function startTaskPolling() {
+  if (STATE.pollTimer) return;
+  const banner = document.getElementById("taskBanner");
+  banner.classList.remove("hidden");
+
+  const tick = async () => {
+    try {
+      const status = await api("/api/tasks/status");
+      const u = status.update_all;
+      const s = status.screenshots_all;
+
+      const active = u.running ? { ...u, kind: "update" } : s.running ? { ...s, kind: "shots" } : null;
+      if (active) {
+        banner.classList.remove("hidden");
+        const pct = active.total > 0 ? Math.round((active.done / active.total) * 100) : 0;
+        document.getElementById("taskLabel").textContent =
+          active.kind === "update" ? "⚡ 并发检查最新版本中：" : "🖼 正在抓取项目真实截图：";
+        document.getElementById("taskCurrent").textContent = active.current || "";
+        document.getElementById("taskMetrics").textContent =
+          active.kind === "update"
+            ? `${active.done} / ${active.total} (${pct}%) · 发现 ${active.updated_found} 个更新`
+            : `${active.done} / ${active.total} (${pct}%) · 成功 ${active.fetched} 个`;
+        document.getElementById("taskProgressFill").style.width = `${pct}%`;
+
+        // Live refresh UI periodically
+        loadData(true);
+      } else {
+        banner.classList.add("hidden");
+        clearInterval(STATE.pollTimer);
+        STATE.pollTimer = null;
+        await loadData(true);
+        showToast("后台批量任务已全部完成！", "success");
+      }
+    } catch (e) {
+      clearInterval(STATE.pollTimer);
+      STATE.pollTimer = null;
+    }
+  };
+
+  tick();
+  STATE.pollTimer = setInterval(tick, 1200);
+}
+
+// ---------- Detail Modal & Gallery ----------
+function openDetail(folder) {
+  const app = STATE.apps.find((a) => a.folder === folder);
+  if (!app) return;
+  STATE.activeDetailFolder = folder;
+  STATE.activeGalleryIdx = 0;
+  renderDetailModal(app);
+  document.getElementById("detailModal").classList.remove("hidden");
+}
+
+function closeDetailModal() {
+  STATE.activeDetailFolder = null;
+  document.getElementById("detailModal").classList.add("hidden");
+}
+
+function renderDetailModal(app) {
+  const cat = CAT_MAP[app.category] || { name: app.category, color: "#00f0ff" };
+  const shots = getAllScreenshots(app);
+  if (STATE.activeGalleryIdx >= shots.length) STATE.activeGalleryIdx = 0;
+  const activeShot = shots[STATE.activeGalleryIdx] || "";
+  const encFolder = esc(app.folder);
+
+  const stageHtml = activeShot
+    ? `<img class="gallery-main-img" src="${esc(activeShot)}" alt="${esc(app.name)}" onclick="openLightbox('${esc(activeShot)}')" onerror="this.outerHTML=buildFallbackBanner(STATE.apps.find(x=>x.folder==='${encFolder}'))" />`
+    : buildFallbackBanner(app);
+
+  const thumbsHtml =
+    shots.length > 0
+      ? `<div class="gallery-thumbs">
+          ${shots
+            .map(
+              (u, i) => `
+            <div class="thumb-item ${i === STATE.activeGalleryIdx ? "active" : ""}" onclick="selectGalleryIdx(${i})">
+              <img src="${esc(u)}" alt="thumb ${i + 1}" />
+            </div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  const iconHtml = app.icon_url
+    ? `<img src="${esc(app.icon_url)}" alt="" />`
+    : `<span class="app-icon-letter" style="font-size:1.8rem">${esc((app.name || "?").slice(0, 1).toUpperCase())}</span>`;
+
+  const featuresHtml = (app.features || []).length
+    ? `<div class="detail-panel">
+        <div class="panel-heading">✦ 核心功能与亮点</div>
+        <ul class="feature-list">
+          ${app.features.map((f) => `<li>${esc(f)}</li>`).join("")}
+        </ul>
+      </div>`
+    : "";
+
+  const notesHtml = app.notes
+    ? `<div class="detail-panel">
+        <div class="panel-heading">📝 个人使用备注</div>
+        <div class="detail-desc"><p>${esc(app.notes)}</p></div>
+      </div>`
+    : "";
+
+  const releaseHtml = `
+    <div class="detail-panel">
+      <div class="panel-heading">🚀 版本追踪与更新状态</div>
+      <div class="meta-table">
+        <div class="meta-row">
+          <span class="meta-key">当前本地版本</span>
+          <span class="meta-val">${app.local_version ? "v" + esc(app.local_version) : "未探测到"}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-key">线上最新版本</span>
+          <span class="meta-val">${app.latest_version ? "v" + esc(app.latest_version) : "尚未检查"}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-key">发布日期</span>
+          <span class="meta-val">${esc(app.release_date || "--")}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-key">上次检查</span>
+          <span class="meta-val">${formatDate(app.last_checked)}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" onclick="checkSingleUpdate('${encFolder}', this)">立即检查更新</button>
+        ${
+          app.release_url
+            ? `<a class="btn btn-secondary btn-sm" href="${esc(app.release_url)}" target="_blank" rel="noopener">前往下载最新版 ↗</a>`
+            : ""
+        }
+      </div>
+      ${
+        app.release_notes
+          ? `<div class="release-notes-box">${esc(app.release_notes)}</div>`
+          : app.check_error
+          ? `<div class="release-notes-box" style="color:var(--warning)">检查提示：${esc(app.check_error)}</div>`
+          : ""
+      }
+    </div>
+  `;
+
+  document.getElementById("detailContent").innerHTML = `
+    <div class="detail-gallery">
+      <div class="gallery-stage">
+        ${stageHtml}
+        <div class="gallery-toolbar">
+          <button class="btn btn-sm btn-secondary" onclick="fetchOneScreenshots('${encFolder}', this)" title="自动从 GitHub README 拉取真实界面截图">
+            抓取真实截图
+          </button>
+          <button class="btn btn-sm btn-ghost" onclick="triggerUploadScreenshot('${encFolder}')">
+            上传截图
+          </button>
+          ${
+            activeShot
+              ? `<button class="btn btn-sm btn-danger" onclick="deleteActiveScreenshot('${encFolder}', '${esc(activeShot)}')">删除此图</button>`
+              : ""
+          }
+        </div>
+      </div>
+      ${thumbsHtml}
+    </div>
+
+    <div class="detail-body">
+      <div class="detail-head">
+        <div class="detail-icon">${iconHtml}</div>
+        <div class="detail-title-wrap">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h1>${esc(app.name)}</h1>
+            <span class="cat-badge" style="position:static">
+              <span class="cat-dot" style="background:${esc(cat.color)}"></span>
+              ${esc(cat.name)}
+            </span>
+          </div>
+          <div class="subtitle">${esc(app.subtitle)}</div>
+          <div class="version-row" style="margin-bottom:0">${versionBadgesHtml(app)}</div>
+        </div>
+      </div>
+
+      <div class="detail-cta-bar">
+        ${
+          app.exe_path
+            ? `<button class="btn btn-primary glow-btn" onclick="launchApp('${encFolder}')">▶ 启动程序</button>`
+            : ""
+        }
+        <button class="btn btn-ghost" onclick="openFolder('${encFolder}')">📂 打开所在目录</button>
+        ${
+          app.exe_path
+            ? `<button class="btn btn-ghost" onclick="createSingleShortcut('${encFolder}')" title="在 C:\\portable_apps\\shortcuts\\ 中创建此程序的快捷方式">🔗 创建快捷方式</button>`
+            : ""
+        }
+        ${
+          app.homepage
+            ? `<a class="btn btn-ghost" href="${esc(app.homepage)}" target="_blank" rel="noopener">🌐 项目官网 ↗</a>`
+            : ""
+        }
+        ${
+          app.repo_url && app.repo_url !== app.homepage
+            ? `<a class="btn btn-ghost" href="${esc(app.repo_url)}" target="_blank" rel="noopener">⌘ 源码仓库 ↗</a>`
+            : ""
+        }
+        <button class="btn btn-ghost" onclick="toggleFavorite('${encFolder}')">${app.favorite ? "★ 已收藏" : "☆ 收藏"}</button>
+        <button class="btn btn-secondary" style="margin-left:auto" onclick="openAiModal('${encFolder}')">✨ AI 补全资料</button>
+        <button class="btn btn-ghost" onclick="openEditModal('${encFolder}')">✎ 编辑资料</button>
+      </div>
+
+      <div class="detail-grid">
+        <div>
+          <div class="detail-panel">
+            <div class="panel-heading">◈ 项目详细介绍</div>
+            <div class="detail-desc">
+              <p>${esc(app.description || app.summary)}</p>
+            </div>
+            ${
+              app.use_cases
+                ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--glass-border);font-size:0.86rem;color:var(--text-secondary);">
+                    <strong style="color:var(--text-primary)">典型适用场景：</strong>${esc(app.use_cases)}
+                  </div>`
+                : ""
+            }
+          </div>
+          ${featuresHtml}
+          ${notesHtml}
+        </div>
+
+        <div>
+          ${releaseHtml}
+          <div class="detail-panel">
+            <div class="panel-heading">⚙ 技术档案与本地信息</div>
+            <div class="meta-table">
+              <div class="meta-row"><span class="meta-key">目录 / 文件名</span><span class="meta-val">${esc(app.folder)}</span></div>
+              <div class="meta-row"><span class="meta-key">主启动文件</span><span class="meta-val">${esc(app.exe_rel || "无独立 EXE")}</span></div>
+              <div class="meta-row"><span class="meta-key">占用空间</span><span class="meta-val">${esc(app.size_human)} (${app.file_count || 0} 个文件)</span></div>
+              <div class="meta-row"><span class="meta-key">技术栈</span><span class="meta-val">${esc(app.tech_stack || "--")}</span></div>
+              <div class="meta-row"><span class="meta-key">开源协议</span><span class="meta-val">${esc(app.license || "--")}</span></div>
+              <div class="meta-row"><span class="meta-key">累计启动</span><span class="meta-val">${app.launch_count || 0} 次</span></div>
+              <div class="meta-row"><span class="meta-key">本地修改时间</span><span class="meta-val">${formatDate(app.mtime)}</span></div>
+              ${
+                app.github_repo
+                  ? `<div class="meta-row"><span class="meta-key">GitHub 仓库</span><span class="meta-val"><a href="https://github.com/${esc(app.github_repo)}" target="_blank">${esc(app.github_repo)}</a></span></div>`
+                  : ""
+              }
+            </div>
+            <div class="card-tags" style="margin-top:14px;margin-bottom:0">
+              ${(app.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function selectGalleryIdx(idx) {
+  STATE.activeGalleryIdx = idx;
+  const app = STATE.apps.find((a) => a.folder === STATE.activeDetailFolder);
+  if (app) renderDetailModal(app);
+}
+
+async function fetchOneScreenshots(folder, btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = "抓取中...";
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/fetch-screenshots`, { method: "POST" });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    STATE.activeGalleryIdx = 0;
+    renderApps();
+    if (res.app) renderDetailModal(res.app);
+    showToast(`成功缓存 ${(res.local_screenshots || []).length} 张项目截图`, "success");
+  } catch (e) {
+    showToast(`截图抓取失败: ${e.message}`, "error");
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = "抓取真实截图";
+  }
+}
+
+function triggerUploadScreenshot(folder) {
+  STATE.uploadTargetFolder = folder;
+  const input = document.getElementById("screenshotFileInput");
+  input.value = "";
+  input.click();
+}
+
+async function handleScreenshotUpload(event) {
+  const file = event.target.files?.[0];
+  const folder = STATE.uploadTargetFolder;
+  if (!file || !folder) return;
+
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/upload-screenshot`, {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    STATE.activeGalleryIdx = 0;
+    renderApps();
+    if (res.app) renderDetailModal(res.app);
+    showToast("自定义截图上传成功！", "success");
+  } catch (e) {
+    showToast(`上传失败: ${e.message}`, "error");
+  }
+}
+
+async function deleteActiveScreenshot(folder, url) {
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/delete-screenshot`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    STATE.activeGalleryIdx = 0;
+    renderApps();
+    if (res.app) renderDetailModal(res.app);
+    showToast("已移除该截图");
+  } catch (e) {
+    showToast(`删除失败: ${e.message}`, "error");
+  }
+}
+
+function openLightbox(url) {
+  document.getElementById("lightboxImg").src = url;
+  document.getElementById("lightbox").classList.remove("hidden");
+}
+
+function closeLightbox() {
+  document.getElementById("lightbox").classList.add("hidden");
+}
+
+// ---------- Edit Modal ----------
+function openEditModal(folder) {
+  const app = STATE.apps.find((a) => a.folder === folder);
+  if (!app) return;
+
+  const catSel = document.getElementById("editCategory");
+  catSel.innerHTML = STATE.categories
+    .filter((c) => c.id !== "all")
+    .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
+    .join("");
+
+  document.getElementById("editFolder").value = app.folder;
+  document.getElementById("editName").value = app.name || "";
+  catSel.value = app.category || "system";
+  document.getElementById("editSubtitle").value = app.subtitle || "";
+  document.getElementById("editHomepage").value = app.homepage || "";
+  document.getElementById("editRepoUrl").value = app.repo_url || "";
+  document.getElementById("editGithubRepo").value = app.github_repo || "";
+  document.getElementById("editManualVersion").value = app.manual_version || "";
+  document.getElementById("editExeRel").value = app.exe_rel || "";
+  document.getElementById("editTags").value = (app.tags || []).join(", ");
+  document.getElementById("editSummary").value = app.summary || "";
+  document.getElementById("editDescription").value = app.description || "";
+  document.getElementById("editFeatures").value = (app.features || []).join("\n");
+  document.getElementById("editUseCases").value = app.use_cases || "";
+  document.getElementById("editNotes").value = app.notes || "";
+
+  document.getElementById("editModal").classList.remove("hidden");
+}
+
+async function saveAppEdits(e) {
+  e.preventDefault();
+  const folder = document.getElementById("editFolder").value;
+  const payload = {
+    name: document.getElementById("editName").value.trim(),
+    category: document.getElementById("editCategory").value,
+    subtitle: document.getElementById("editSubtitle").value.trim(),
+    homepage: document.getElementById("editHomepage").value.trim(),
+    repo_url: document.getElementById("editRepoUrl").value.trim(),
+    github_repo: document.getElementById("editGithubRepo").value.trim(),
+    manual_version: document.getElementById("editManualVersion").value.trim(),
+    exe_rel: document.getElementById("editExeRel").value.trim(),
+    tags: document
+      .getElementById("editTags")
+      .value.split(/[,，]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    summary: document.getElementById("editSummary").value.trim(),
+    description: document.getElementById("editDescription").value.trim(),
+    features: document
+      .getElementById("editFeatures")
+      .value.split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    use_cases: document.getElementById("editUseCases").value.trim(),
+    notes: document.getElementById("editNotes").value.trim(),
+  };
+
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    if (res.stats) STATE.stats = res.stats;
+    closeModal("editModal");
+    renderStats();
+    renderCategories();
+    renderApps();
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+    showToast("应用资料已保存！", "success");
+  } catch (err) {
+    showToast(`保存失败: ${err.message}`, "error");
+  }
+}
+
+// ---------- AI Prompt Copy & Reply Import Assistant ----------
+STATE.aiTargetFolder = null;
+
+async function openAiModal(folder) {
+  const app = STATE.apps.find((a) => a.folder === folder);
+  if (!app) return;
+  STATE.aiTargetFolder = folder;
+
+  document.getElementById("aiAppTitle").textContent = `${app.name} (${app.folder})`;
+  document.getElementById("aiPromptText").value = "正在采集本机软件指纹线索...";
+  document.getElementById("aiPromptText").classList.add("hidden");
+  document.getElementById("aiReplyInput").value = "";
+  document.getElementById("aiPreviewBox").classList.add("hidden");
+  document.getElementById("aiPreviewBox").innerHTML = "";
+  document.getElementById("aiCluesBar").innerHTML = `<span class="clue-chip">正在读取目录与 EXE 元数据...</span>`;
+  document.getElementById("aiModal").classList.remove("hidden");
+
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/ai-prompt`);
+    document.getElementById("aiPromptText").value = res.prompt || "";
+    const c = res.clues || {};
+    const chips = [
+      `📁 目录: ${c.folder || folder}`,
+      c.exe_rel ? `⚙ 主程序: ${c.exe_rel}` : null,
+      c.local_version ? `🏷 本地版本: v${c.local_version}` : null,
+      c.size_human ? `💾 体积: ${c.size_human}` : null,
+      c.doc_snippets?.length ? `📄 已摘录 ${c.doc_snippets.length} 份本地文档` : null,
+    ].filter(Boolean);
+    document.getElementById("aiCluesBar").innerHTML = chips.map((t) => `<span class="clue-chip">${esc(t)}</span>`).join("");
+  } catch (e) {
+    showToast(`生成提示词失败: ${e.message}`, "error");
+  }
+}
+
+function openAiModalFromEdit() {
+  const folder = document.getElementById("editFolder").value;
+  closeModal("editModal");
+  if (folder) openAiModal(folder);
+}
+
+function toggleAiPromptPreview() {
+  document.getElementById("aiPromptText").classList.toggle("hidden");
+}
+
+async function copyAiPrompt() {
+  const txt = document.getElementById("aiPromptText").value;
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    const btn = document.getElementById("btnCopyAiPrompt");
+    const old = btn.textContent;
+    btn.textContent = "✅ 已复制！去粘贴给 ChatGPT / Gemini / DeepSeek 吧";
+    showToast("专属提示词已复制到剪贴板！", "success");
+    setTimeout(() => {
+      btn.textContent = old;
+    }, 2600);
+  } catch {
+    // Fallback selection copy
+    const ta = document.getElementById("aiPromptText");
+    ta.classList.remove("hidden");
+    ta.select();
+    document.execCommand("copy");
+    showToast("提示词已选中并复制到剪贴板！", "success");
+  }
+}
+
+async function pasteFromClipboard() {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) {
+      document.getElementById("aiReplyInput").value = txt;
+      await previewAiReply();
+    } else {
+      showToast("剪贴板为空");
+    }
+  } catch {
+    showToast("浏览器未授予剪贴板读取权限，请直接在文本框内按 Ctrl+V 粘贴", "info");
+    document.getElementById("aiReplyInput").focus();
+  }
+}
+
+function clearAiReply() {
+  document.getElementById("aiReplyInput").value = "";
+  document.getElementById("aiPreviewBox").classList.add("hidden");
+}
+
+async function previewAiReply() {
+  const folder = STATE.aiTargetFolder;
+  const raw = document.getElementById("aiReplyInput").value.trim();
+  const box = document.getElementById("aiPreviewBox");
+  if (!raw) {
+    showToast("请先粘贴 AI 的回复内容", "error");
+    return false;
+  }
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/parse-ai-reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_text: raw }),
+    });
+    const f = res.fields || {};
+    const catName = CAT_MAP[f.category]?.name || f.category || "保持原分类";
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <strong style="color:#34d399">✅ 成功提取 ${res.field_count} 项软件档案字段</strong>
+        <span style="font-size:0.76rem;color:var(--text-muted)">确认无误后点击下方「提取并保存」即可入库</span>
+      </div>
+      <div class="ai-preview-grid">
+        <div class="ai-preview-item"><strong>名称：</strong>${esc(f.name || "--")}</div>
+        <div class="ai-preview-item"><strong>分类：</strong>${esc(catName)}</div>
+        <div class="ai-preview-item"><strong>副标题：</strong>${esc(f.subtitle || "--")}</div>
+        <div class="ai-preview-item"><strong>开源协议 / 技术栈：</strong>${esc([f.license, f.tech_stack].filter(Boolean).join(" · ") || "--")}</div>
+        <div class="ai-preview-item"><strong>官网：</strong>${esc(f.homepage || "--")}</div>
+        <div class="ai-preview-item"><strong>仓库 / 更新源：</strong>${esc(f.github_repo || f.update_url || f.repo_url || "--")} (${esc(f.update_source || "none")})</div>
+        <div class="ai-preview-item" style="grid-column:1/-1"><strong>标签：</strong>${(f.tags || []).map((t) => esc(t)).join(" / ") || "--"}</div>
+        <div class="ai-preview-item" style="grid-column:1/-1"><strong>概要：</strong>${esc(f.summary || "--")}</div>
+        <div class="ai-preview-item" style="grid-column:1/-1"><strong>核心亮点：</strong>${(f.features || []).length} 条 · <strong>截图链接：</strong>${(f.remote_screenshots || []).length} 张</div>
+      </div>
+      ${
+        (res.warnings || []).length
+          ? `<div class="ai-preview-warn">⚠ 提示：${res.warnings.map((w) => esc(w)).join("；")}</div>`
+          : ""
+      }
+    `;
+    box.classList.remove("hidden");
+    return true;
+  } catch (e) {
+    box.innerHTML = `<div class="ai-preview-warn" style="margin-top:0;color:var(--danger);background:rgba(244,63,94,0.14)">✕ 解析失败：${esc(e.message)}</div>`;
+    box.classList.remove("hidden");
+    return false;
+  }
+}
+
+async function importAiReply() {
+  const folder = STATE.aiTargetFolder;
+  const raw = document.getElementById("aiReplyInput").value.trim();
+  if (!raw) {
+    showToast("请先粘贴网页版 AI 的回复内容", "error");
+    return;
+  }
+  const btn = document.getElementById("btnImportAi");
+  btn.disabled = true;
+  btn.textContent = "正在写入并同步版本/截图...";
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/import-ai-reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        raw_text: raw,
+        auto_check_update: document.getElementById("aiAutoUpdate").checked,
+        auto_fetch_screenshots: document.getElementById("aiAutoShots").checked,
+      }),
+    });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    if (res.stats) STATE.stats = res.stats;
+    closeModal("aiModal");
+    renderStats();
+    renderCategories();
+    renderApps();
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+    const extra = (res.post_actions || []).length ? `（${res.post_actions.join("，")}）` : "";
+    showToast(`成功导入 ${res.field_count} 项 AI 资料！${extra}`, "success");
+  } catch (e) {
+    showToast(`导入失败: ${e.message}`, "error");
+    await previewAiReply();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✅ 提取并保存应用资料";
+  }
+}
+
+// ---------- Settings & Themes ----------
+function applyTheme(theme, persist = true) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("ph_theme", theme);
+  document.querySelectorAll(".theme-chip").forEach((el) => {
+    el.classList.toggle("active", el.dataset.themeVal === theme);
+  });
+  if (persist) {
+    api("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme }),
+    }).catch(() => {});
+  }
+}
+
+function selectTheme(t) {
+  applyTheme(t, true);
+}
+
+function cycleTheme() {
+  const order = ["cyber", "aurora", "light"];
+  const cur = document.documentElement.getAttribute("data-theme") || "cyber";
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  applyTheme(next, true);
+  const names = { cyber: "赛博暗夜", aurora: "极光深蓝", light: "晴空玻璃" };
+  showToast(`已切换主题：${names[next]}`);
+}
+
+function openSettingsModal() {
+  const cur = document.documentElement.getAttribute("data-theme") || "cyber";
+  document.querySelectorAll(".theme-chip").forEach((el) => {
+    el.classList.toggle("active", el.dataset.themeVal === cur);
+  });
+  document.getElementById("settingsGithubToken").value = "";
+  document.getElementById("tokenStatusHint").textContent = STATE.settings.has_github_token
+    ? "✅ 当前已保存 GitHub Token（留空保持不变，输入新值覆盖）"
+    : "配置 Token 可提升 GitHub API 额度至 5000 次/小时；不填也可通过内置 Atom 引擎无限制检查更新。";
+  document.getElementById("settingsModal").classList.remove("hidden");
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const token = document.getElementById("settingsGithubToken").value.trim();
+  const theme = document.documentElement.getAttribute("data-theme") || "cyber";
+  const payload = { theme };
+  if (token) payload.github_token = token;
+  try {
+    const res = await api("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    STATE.settings = res.settings;
+    closeModal("settingsModal");
+    showToast("设置已保存", "success");
+  } catch (err) {
+    showToast(`保存失败: ${err.message}`, "error");
+  }
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+}
+
+function closeModalOnBackdrop(e, id) {
+  if (e.target.id === id) {
+    if (id === "detailModal") closeDetailModal();
+    else closeModal(id);
+  }
+}
+
+// ---------- Keyboard Shortcuts ----------
+document.addEventListener("DOMContentLoaded", () => {
+  const searchInput = document.getElementById("searchInput");
+  searchInput.addEventListener("input", (e) => {
+    STATE.search = e.target.value;
+    renderApps();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!document.getElementById("lightbox").classList.contains("hidden")) {
+        closeLightbox();
+      } else if (!document.getElementById("aiModal").classList.contains("hidden")) {
+        closeModal("aiModal");
+      } else if (!document.getElementById("editModal").classList.contains("hidden")) {
+        closeModal("editModal");
+      } else if (!document.getElementById("settingsModal").classList.contains("hidden")) {
+        closeModal("settingsModal");
+      } else if (!document.getElementById("detailModal").classList.contains("hidden")) {
+        closeDetailModal();
+      }
+      return;
+    }
+
+    if ((e.key === "/" || (e.ctrlKey && e.key.toLowerCase() === "k")) && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    }
+  });
+
+  loadData();
+});

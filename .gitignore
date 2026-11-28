@@ -1,0 +1,20 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Runtime database & user secrets (e.g., optional GitHub Token in apps_db.json)
+data/
+
+# Auto-extracted icons & cached/uploaded screenshots
+static/icons/
+static/screenshots/
+
+# Logs, temp files & OS metadata
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
