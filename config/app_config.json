@@ -118,6 +118,13 @@
       ],
       "catalog_key": "bin::pandoc"
     },
+    "pixi": {
+      "primary": "pixi.exe",
+      "members": [
+        "pixi"
+      ],
+      "catalog_key": "bin::pixi"
+    },
     "mpatch": {
       "primary": "mpatch.exe",
       "members": [

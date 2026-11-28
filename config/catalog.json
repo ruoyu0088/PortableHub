@@ -175,6 +175,43 @@
       "https://opengraph.githubassets.com/1/FFmpeg/FFmpeg"
     ]
   },
+  "bin::pixi": {
+    "name": "Pixi",
+    "subtitle": "Rust 驱动的新一代跨平台 Conda / PyPI 包与项目环境管理器",
+    "category": "dev",
+    "tags": [
+      "Pixi",
+      "Conda",
+      "Python",
+      "Rust",
+      "CLI"
+    ],
+    "homepage": "https://pixi.sh/",
+    "repo_url": "https://github.com/prefix-dev/pixi",
+    "github_repo": "prefix-dev/pixi",
+    "update_source": "github_release",
+    "exe": "pixi.exe",
+    "version_cmd": [
+      "pixi.exe",
+      "--version"
+    ],
+    "version_regex": "pixi\\s+([\\d.]+)",
+    "license": "BSD-3-Clause",
+    "tech_stack": "Rust / Rattler",
+    "accent": "#10b981",
+    "summary": "prefix.dev 使用 Rust 打造的下一代跨平台包与项目环境管理器，统一整合 Conda-forge 与 PyPI 生态，极速依赖求解并生成跨平台锁文件（本管理器所用的 Python 环境正由 Pixi 管理）。",
+    "description": "Pixi 基于 Rust 与 Rattler 核心重构了 Conda 生态，兼顾极速依赖解析与严格可复现的项目级环境管理。\n\n通过简洁的 `pixi.toml` 即可同时管理 Python、C/C++、Rust、CUDA 与科研工具链，支持跨平台 `pixi.lock` 锁文件、全局工具安装（`pixi global`）与自定义任务脚本运行。",
+    "features": [
+      "纯 Rust 极速依赖求解器，比传统 Conda 快数十倍，单文件零依赖便携运行",
+      "无缝统一管理 Conda-forge 二进制包与 PyPI Python 包，彻底消除环境冲突",
+      "原生支持项目级隔离环境、跨平台锁文件（pixi.lock）与多任务工作流",
+      "内置 `pixi global` 全局命令行工具管理，像 brew/scoop 一样优雅管理开发工具"
+    ],
+    "use_cases": "Python/AI/科学计算多版本环境隔离、跨平台可复现开发与全局 CLI 工具管理。",
+    "screenshots": [
+      "https://opengraph.githubassets.com/1/prefix-dev/pixi"
+    ]
+  },
   "bin::mpatch": {
     "name": "mpatch",
     "subtitle": "专为 AI/LLM 生成代码打造的高容错上下文智能补丁工具",
@@ -1280,39 +1317,39 @@
     ]
   },
   "scripts": {
-    "name": "Pixi / Micromamba & 自动化脚本套件",
-    "subtitle": "现代环境包管理器、Copyparty 局域网快传与个人 AHK 脚本集合",
+    "name": "Micromamba / Copyparty & 个人脚本套件",
+    "subtitle": "Micromamba 极速环境、Copyparty 局域网快传与个人 AHK/BAT 脚本集合",
     "category": "dev",
     "tags": [
-      "Pixi",
       "Micromamba",
       "Copyparty",
-      "AHK脚本"
+      "AHK脚本",
+      "BAT工具"
     ],
-    "homepage": "https://pixi.sh/",
-    "repo_url": "https://github.com/prefix-dev/pixi",
-    "github_repo": "prefix-dev/pixi",
+    "homepage": "https://mamba.readthedocs.io/",
+    "repo_url": "https://github.com/mamba-org/micromamba-releases",
+    "github_repo": "mamba-org/micromamba-releases",
     "update_source": "github_release",
-    "exe": "pixi.exe",
+    "exe": "micromamba.exe",
     "version_cmd": [
-      "pixi.exe",
+      "micromamba.exe",
       "--version"
     ],
-    "version_regex": "pixi\\s+([\\d.]+)",
+    "version_regex": "([\\d.]+)",
     "license": "BSD-3-Clause / MIT",
-    "tech_stack": "Rust / C++ / Python / AutoHotkey",
+    "tech_stack": "C++ / Python / AutoHotkey / Batch",
     "accent": "#10b981",
-    "summary": "集中存放本机核心开发工具链与自研效率脚本，包含 Rust 编写的下一代 Conda/PyPI 包管理器 Pixi、极速 Micromamba、单文件全能文件服务器 Copyparty 以及系列桌面画笔/热键 AHK 脚本。",
-    "description": "`scripts` 目录是本机高度个性化的核心自动化枢纽，汇聚了多个重量级便携工具与自定义实用脚本：\n\n- **Pixi (prefix.dev)**：Rust 驱动的跨平台包与项目环境管理器，统一整合 Conda-forge 与 PyPI 生态，锁定可复现环境（本管理器运行的 Python 环境正由 Pixi 管理！）。\n- **Micromamba**：极速、零依赖的单文件 C++ Conda 替代品。\n- **Copyparty (`copyparty-sfx.py`)**：功能炸裂的便携式 WebDAV/HTTP 文件共享与断点续传服务器，支持相册预览、全文搜索与局域网互传。\n- **自定义 AHK & BAT 脚本集**：包含屏幕画笔 (`deskpen.ahk`)、键位展示 (`drawkeyboard.ahk`)、任务栏隐显控制 (`hide_taskbar.ahk`)、DoubleCmd 路径联动等实用小工具。",
+    "summary": "集中存放本机自研效率脚本与便携工具，包含纯 C++ 单文件 Micromamba、全能局域网文件服务器 Copyparty 以及系列桌面画笔/热键 AHK 与 BAT 自动化脚本。",
+    "description": "`scripts` 目录是本机高度个性化的核心自动化枢纽，汇聚了多个实用便携工具与自定义脚本：\n\n- **Micromamba**：极速、零依赖的单文件 C++ Conda 替代品。\n- **Copyparty (`copyparty-sfx.py`)**：功能强大的便携式 WebDAV/HTTP 文件共享与断点续传服务器，支持相册预览、全文搜索与局域网互传。\n- **自定义 AHK & BAT 脚本集**：包含屏幕画笔 (`deskpen.ahk`)、键位展示 (`drawkeyboard.ahk`)、任务栏隐显控制 (`hide_taskbar.ahk`)、DoubleCmd 路径联动 (`dc.bat`) 等实用小工具。",
     "features": [
-      "Pixi：极速依赖求解与跨平台锁文件管理，一站搞定 Python/C++/科学计算环境",
       "Micromamba：纯 C++ 单文件 Conda 运行时，毫秒级环境创建与激活",
       "Copyparty：单文件启动全功能局域网网盘，支持拖拽上传、在线影音播放与分享链接",
-      "个人定制 AHK 自动化脚本群：屏幕批注画笔、快捷热键、一键 HTTP/Vite 预览服务"
+      "个人定制 AHK 自动化脚本群：屏幕批注画笔、快捷热键、窗口/任务栏控制",
+      "常用命令行批处理集合：DoubleCmd 路径切换、一键 HTTP/Vite 预览服务"
     ],
-    "use_cases": "Python/科研多环境隔离管理、局域网跨设备高速文件互传、日常个性化系统自动化。",
+    "use_cases": "轻量 Conda 环境管理、局域网跨设备高速文件互传、日常个性化桌面自动化。",
     "screenshots": [
-      "https://opengraph.githubassets.com/1/prefix-dev/pixi"
+      "https://opengraph.githubassets.com/1/mamba-org/micromamba-releases"
     ]
   },
   "solidcraft": {
