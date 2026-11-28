@@ -1027,6 +1027,57 @@ def scan_apps(
     }
 
 
+def refresh_app_local_state(item: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Re-detect an existing app's live local version (and primary exe if replaced on disk,
+    e.g. rufus-4.9p.exe -> rufus-4.16p.exe) right before an update check.
+    """
+    entry = Path(item.get("path", ""))
+    if not entry.exists():
+        return {}
+
+    entry_key = item.get("folder", entry.name)
+    source_container = item.get("source_container", "")
+    is_multi_child = bool(source_container)
+
+    exe_path: Optional[Path] = Path(item["exe_path"]) if item.get("exe_path") else None
+    if not is_multi_child and (not exe_path or not exe_path.is_file()):
+        prelim_meta = get_catalog().get(entry_key, {})
+        exe_path = find_primary_exe(entry, prelim_meta)
+
+    pe_info = (
+        get_exe_version_info(exe_path)
+        if exe_path and exe_path.is_file() and exe_path.suffix.lower() == ".exe" and not _is_shim_exe(exe_path)
+        else {}
+    )
+    _, catalog_meta = match_catalog_entry(entry_key, exe_path, pe_info)
+
+    local_ver = detect_local_version(entry, exe_path, catalog_meta)
+    if not local_ver and is_multi_child and exe_path:
+        local_ver = _probe_cli_version(exe_path)
+    if item.get("manual_version"):
+        local_ver = item["manual_version"]
+
+    updates: Dict[str, Any] = {}
+    if local_ver:
+        updates["local_version"] = local_ver
+    if exe_path and exe_path.is_file():
+        updates["exe_path"] = str(exe_path)
+        updates["exe_rel"] = exe_path.name if entry.is_file() else str(exe_path.relative_to(entry))
+        try:
+            updates["mtime"] = max(item.get("mtime", 0), exe_path.stat().st_mtime)
+        except OSError:
+            pass
+    if entry.is_file():
+        try:
+            sz = entry.stat().st_size
+            updates["size_bytes"] = sz
+            updates["size_human"] = format_size(sz)
+        except OSError:
+            pass
+    return updates
+
+
 def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dict[str, Any]:
     """Backwards-compatible full scan returning the updated db dict."""
     return scan_apps(only_new=False, compute_sizes=compute_sizes, extract_icons=extract_icons)["db"]

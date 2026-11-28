@@ -31,6 +31,7 @@ from scanner import (
     STATIC_DIR,
     format_size,
     load_saved_db,
+    refresh_app_local_state,
     save_db,
     scan_all_apps,
     scan_apps,
@@ -381,16 +382,21 @@ async def check_one_update(folder: str):
     if not item:
         raise HTTPException(status_code=404, detail="未找到该应用程序")
     token = db.get("settings", {}).get("github_token", "")
-    res = await check_single_app_update(item, token=token)
+
+    # Always refresh live local version & exe path from disk before checking online version
+    local_updates = await asyncio.to_thread(refresh_app_local_state, item)
+    fresh_item = {**item, **local_updates}
+    res = await check_single_app_update(fresh_item, token=token)
 
     async with _DB_LOCK:
         db = load_saved_db()
         if folder in db.get("apps", {}):
+            db["apps"][folder].update(local_updates)
             db["apps"][folder].update(res)
             save_db(db)
             updated_app = db["apps"][folder]
         else:
-            updated_app = {**item, **res}
+            updated_app = {**fresh_item, **res}
         return {"ok": True, "app": updated_app, "stats": _compute_stats(db)}
 
 
@@ -419,10 +425,13 @@ async def _run_update_all_background():
             async def worker(a: Dict[str, Any]):
                 async with sem:
                     state["current"] = a["name"]
-                    res = await check_single_app_update(a, token=token, client=client)
+                    local_updates = await asyncio.to_thread(refresh_app_local_state, a)
+                    fresh_a = {**a, **local_updates}
+                    res = await check_single_app_update(fresh_a, token=token, client=client)
                     async with _DB_LOCK:
                         cur_db = load_saved_db()
                         if a["folder"] in cur_db.get("apps", {}):
+                            cur_db["apps"][a["folder"]].update(local_updates)
                             cur_db["apps"][a["folder"]].update(res)
                             save_db(cur_db)
                     state["done"] += 1
