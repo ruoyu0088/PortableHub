@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import shutil
+import subprocess
 import time
 import zipfile
 from pathlib import Path
@@ -101,6 +102,7 @@ async def _resolve_github_asset(
     repo: str,
     asset_regex: str,
     token: str = "",
+    include_prerelease: bool = False,
 ) -> Dict[str, Any]:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
     if token:
@@ -109,30 +111,45 @@ async def _resolve_github_asset(
     pat = re.compile(asset_regex, re.I)
 
     # 1. Try official GitHub Releases API
-    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    api_url = (
+        f"https://api.github.com/repos/{repo}/releases?per_page=5"
+        if include_prerelease
+        else f"https://api.github.com/repos/{repo}/releases/latest"
+    )
     resp = await client.get(api_url, headers=headers, timeout=15.0)
     if resp.status_code == 200:
-        data = resp.json()
-        tag = data.get("tag_name") or ""
-        for asset in data.get("assets", []):
-            aname = asset.get("name", "")
-            if pat.search(aname):
-                return {
-                    "download_url": asset["browser_download_url"],
-                    "filename": aname,
-                    "version": tag,
-                    "expected_sha256": "",
-                    "expected_size": int(asset.get("size") or 0),
-                }
-        avail = [a.get("name", "") for a in data.get("assets", [])][:8]
-        raise RuntimeError(f"在 GitHub 最新版本 ({tag}) 中未匹配到资产正则 `{asset_regex}`，可用文件: {avail}")
+        raw_data = resp.json()
+        releases = raw_data if isinstance(raw_data, list) else [raw_data]
+        for data in releases:
+            tag = data.get("tag_name") or ""
+            for asset in data.get("assets", []):
+                aname = asset.get("name", "")
+                if pat.search(aname):
+                    return {
+                        "download_url": asset["browser_download_url"],
+                        "filename": aname,
+                        "version": tag,
+                        "expected_sha256": "",
+                        "expected_size": int(asset.get("size") or 0),
+                    }
+        first_rel = releases[0] if releases else {}
+        avail = [a.get("name", "") for a in first_rel.get("assets", [])][:8]
+        raise RuntimeError(f"在 GitHub 最新版本 ({first_rel.get('tag_name', '')}) 中未匹配到资产正则 `{asset_regex}`，可用文件: {avail}")
 
-    # 2. Zero-rate-limit fallback: HEAD /releases/latest -> /releases/expanded_assets/{tag}
-    head = await client.head(f"https://github.com/{repo}/releases/latest", follow_redirects=False, timeout=12.0)
-    loc = head.headers.get("location", "")
-    if "/releases/tag/" not in loc:
-        raise RuntimeError(f"GitHub API 返回 HTTP {resp.status_code} 且无法解析最新版本标签")
-    tag = loc.rstrip("/").split("/releases/tag/")[-1]
+    # 2. Zero-rate-limit fallback: resolve tag via Atom (for prerelease) or HEAD /releases/latest
+    tag = ""
+    if include_prerelease:
+        atom = await client.get(f"https://github.com/{repo}/releases.atom", headers={"User-Agent": USER_AGENT}, timeout=12.0)
+        if atom.status_code == 200:
+            m_tag = re.search(r'/releases/tag/([^"]+)"', atom.text)
+            if m_tag:
+                tag = unquote(m_tag.group(1))
+    if not tag:
+        head = await client.head(f"https://github.com/{repo}/releases/latest", follow_redirects=False, timeout=12.0)
+        loc = head.headers.get("location", "")
+        if "/releases/tag/" not in loc:
+            raise RuntimeError(f"GitHub API 返回 HTTP {resp.status_code} 且无法解析最新版本标签")
+        tag = loc.rstrip("/").split("/releases/tag/")[-1]
 
     exp_url = f"https://github.com/{repo}/releases/expanded_assets/{tag}"
     exp = await client.get(exp_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
@@ -183,6 +200,7 @@ async def resolve_download_info(
             repo=recipe["github_repo"],
             asset_regex=recipe["asset_regex"],
             token=token,
+            include_prerelease=bool(recipe.get("include_prerelease", False)),
         )
 
     if stype == "rss_regex":
@@ -266,18 +284,61 @@ async def download_file_stream(
     return dest_path
 
 
-def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
-    """Extract ZIP archive safely with Zip Slip protection and integrity validation."""
+def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
+    """
+    Extract ZIP or 7z/tar archive safely with Zip Slip protection and integrity validation.
+    Uses Python zipfile for .zip, and Windows built-in bsdtar (libarchive) for .7z / .tar.* archives.
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
     dest_resolved = dest_dir.resolve()
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        bad = zf.testzip()
-        if bad is not None:
-            raise RuntimeError(f"压缩包损坏，校验失败文件: {bad}")
-        for member in zf.infolist():
-            member_path = (dest_dir / member.filename).resolve()
-            if not str(member_path).startswith(str(dest_resolved)):
-                raise RuntimeError(f"检测到不安全的压缩包路径: {member.filename}")
-        zf.extractall(dest_dir)
+    suf = archive_path.suffix.lower()
+
+    if suf == ".zip":
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                raise RuntimeError(f"压缩包损坏，校验失败文件: {bad}")
+            for member in zf.infolist():
+                member_path = (dest_dir / member.filename).resolve()
+                if not str(member_path).startswith(str(dest_resolved)):
+                    raise RuntimeError(f"检测到不安全的压缩包路径: {member.filename}")
+            zf.extractall(dest_dir)
+        return
+
+    # Support .7z / .tar.gz / .tar.xz / .tar.zst via Windows 11 built-in bsdtar (libarchive)
+    tar_exe = shutil.which("tar") or r"C:\Windows\System32\tar.exe"
+    if not Path(tar_exe).is_file():
+        raise RuntimeError(f"无法解压 {suf} 格式：系统未找到 tar.exe")
+
+    list_res = subprocess.run(
+        [tar_exe, "-tf", str(archive_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if list_res.returncode != 0:
+        raise RuntimeError(f"压缩包检验失败 ({suf}): {(list_res.stderr or list_res.stdout).strip()[:200]}")
+
+    for line in (list_res.stdout or "").splitlines():
+        entry_name = line.strip()
+        if not entry_name:
+            continue
+        if entry_name.startswith(("/", "\\")) or re.match(r"^[a-zA-Z]:", entry_name):
+            raise RuntimeError(f"检测到不安全的压缩包绝对路径: {entry_name}")
+        member_path = (dest_dir / entry_name).resolve()
+        if not str(member_path).startswith(str(dest_resolved)):
+            raise RuntimeError(f"检测到不安全的压缩包路径穿越: {entry_name}")
+
+    ext_res = subprocess.run(
+        [tar_exe, "-xf", str(archive_path), "-C", str(dest_dir)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if ext_res.returncode != 0:
+        raise RuntimeError(f"解压 {archive_path.name} 失败: {(ext_res.stderr or ext_res.stdout).strip()[:240]}")
 
 
 def _apply_zip_replace(

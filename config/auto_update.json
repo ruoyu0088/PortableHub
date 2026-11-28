@@ -189,6 +189,17 @@
       "strip_top_dir": "auto",
       "preserve": ["*.ini", "WinMerge.ini"],
       "notes": "从 GitHub Releases 下载最新 winmerge-*-x64-exe.zip 便携包，采用 zip_overlay 增量覆盖更新全部核心程序与插件，完整保留自定义过滤器、配色方案、第三方插件与 .ini 配置。"
+    },
+    "pcsx2": {
+      "match_tokens": ["exe:pcsx2", "pe:pcsx2", "dir:pcsx2"],
+      "source_type": "github_asset",
+      "github_repo": "PCSX2/pcsx2",
+      "include_prerelease": true,
+      "asset_regex": "^pcsx2-v[\\d.]+-windows-x64-Qt\\.7z$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["bios", "memcards", "sstates", "cheats", "cheats_ws", "covers", "inis", "textures", "gamesettings", "snaps", "videos", "portable.ini", "portable.txt", "cache"],
+      "notes": "从 GitHub Releases 下载最新 pcsx2-v*-windows-x64-Qt.7z（使用 Windows 内置 bsdtar 安全解压），自动保护 bios、记忆卡 (memcards)、即时存档 (sstates)、高清纹理、金手指与个人配置。"
     }
   }
 }
