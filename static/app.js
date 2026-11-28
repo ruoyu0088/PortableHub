@@ -1283,4 +1283,57 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   loadData();
+  startLiveHotReloadWatcher();
 });
+
+// ---------- Live Hot-Reload Watcher (CSS hot-swap + JS/HTML/Python reload) ----------
+let _LIVE_SIG = null;
+
+function _isEditingModalOpen() {
+  return (
+    !document.getElementById("editModal").classList.contains("hidden") ||
+    !document.getElementById("aiModal").classList.contains("hidden") ||
+    !document.getElementById("settingsModal").classList.contains("hidden")
+  );
+}
+
+function startLiveHotReloadWatcher() {
+  const check = async () => {
+    if (document.hidden) return;
+    try {
+      const sig = await api("/api/dev/version");
+      if (!_LIVE_SIG) {
+        _LIVE_SIG = sig;
+        return;
+      }
+      // 1. CSS-only change -> live hot-swap stylesheet without page reload!
+      if (sig.css !== _LIVE_SIG.css && sig.js === _LIVE_SIG.js && sig.html === _LIVE_SIG.html) {
+        const link = document.querySelector('link[rel="stylesheet"][href*="/static/styles.css"]');
+        if (link) link.href = `/static/styles.css?v=${sig.css}`;
+        _LIVE_SIG.css = sig.css;
+        showToast("样式已热加载更新 ✨");
+        return;
+      }
+      // 2. Config JSON changed -> silently reload app data in place
+      if (sig.config !== _LIVE_SIG.config && sig.js === _LIVE_SIG.js && sig.html === _LIVE_SIG.html && sig.boot_id === _LIVE_SIG.boot_id) {
+        _LIVE_SIG.config = sig.config;
+        loadData(true);
+        showToast("外部 JSON 配置已自动热重载");
+        return;
+      }
+      // 3. Backend Python reloaded or HTML/JS changed
+      if (sig.html !== _LIVE_SIG.html || sig.js !== _LIVE_SIG.js || sig.boot_id !== _LIVE_SIG.boot_id) {
+        _LIVE_SIG = sig;
+        if (_isEditingModalOpen()) {
+          showToast("检测到源码已热更新，保存/关闭当前窗口后刷新即可生效");
+        } else {
+          showToast("检测到源码热更新，正在同步最新界面...");
+          setTimeout(() => location.reload(), 350);
+        }
+      }
+    } catch {
+      // Server may be momentarily restarting during Python hot-reload; retry on next tick
+    }
+  };
+  setInterval(check, 2500);
+}

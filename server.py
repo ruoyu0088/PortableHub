@@ -17,15 +17,16 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
 from ai_helper import build_ai_prompt, extract_ai_fields
-from catalog_data import get_categories
+from catalog_data import APP_CONFIG_PATH, CATALOG_PATH, get_categories
 from scanner import (
     APPS_ROOT,
+    BASE_DIR,
     SCREENSHOTS_DIR,
     STATIC_DIR,
     format_size,
@@ -41,16 +42,18 @@ from updater import USER_AGENT as UPD_UA
 from updater import check_single_app_update
 
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = int(os.environ.get("PORTABLEHUB_PORT", "8765"))
+SERVER_BOOT_ID = f"{time.time():.6f}"
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Start listening immediately (<0.5s); refresh metadata in background
+    # Start listening immediately (<0.5s); full scan only if DB is empty, else instant incremental scan
     async def _bg_refresh():
         db = load_saved_db()
-        compute_sizes = not bool(db.get("apps"))
+        only_new = bool(db.get("apps"))
         async with _DB_LOCK:
-            await asyncio.to_thread(scan_all_apps, compute_sizes, True)
+            await asyncio.to_thread(scan_apps, only_new, True, True)
 
     asyncio.create_task(_bg_refresh())
     yield
@@ -64,6 +67,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def no_cache_source_assets(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith((".js", ".css", ".html")):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 # Mount static assets
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -142,14 +155,41 @@ def _compute_stats(db: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _asset_mtime(path: Path) -> str:
+    try:
+        return str(int(path.stat().st_mtime * 1000))
+    except OSError:
+        return "0"
+
+
 @app.get("/")
 async def index():
-    return FileResponse(str(STATIC_DIR / "index.html"))
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    css_v = _asset_mtime(STATIC_DIR / "styles.css")
+    js_v = _asset_mtime(STATIC_DIR / "app.js")
+    html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_v}"')
+    html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_v}"')
+    return HTMLResponse(
+        content=html,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
+
+
+@app.get("/api/dev/version")
+async def dev_version():
+    """Lightweight mtime signature for live CSS hot-swap and frontend/backend reload detection."""
+    return {
+        "boot_id": SERVER_BOOT_ID,
+        "html": _asset_mtime(STATIC_DIR / "index.html"),
+        "css": _asset_mtime(STATIC_DIR / "styles.css"),
+        "js": _asset_mtime(STATIC_DIR / "app.js"),
+        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}",
+    }
 
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "app": "PortableHub", "root": str(APPS_ROOT)}
+    return {"ok": True, "app": "PortableHub", "root": str(APPS_ROOT), "boot_id": SERVER_BOOT_ID}
 
 
 @app.get("/api/apps")
@@ -670,10 +710,74 @@ async def update_settings(payload: SettingsPayload):
         }
 
 
-if __name__ == "__main__":
-    print(f"====================================================")
-    print(f"  PortableHub 便携应用管理中心已启动")
+def _run_with_hot_reload() -> None:
+    """
+    Windows-safe watchfiles hot-reload supervisor.
+    Avoids Uvicorn's Win32 CTRL_C_EVENT console-group bug by managing the worker
+    process directly via terminate/respawn whenever any *.py source file changes.
+    """
+    import sys
+    from watchfiles import watch
+
+    ignored_parts = {"data", "static", "__pycache__", ".git"}
+
+    def _py_filter(_change, path_str: str) -> bool:
+        p = Path(path_str)
+        if p.suffix.lower() != ".py":
+            return False
+        try:
+            rel_parts = set(p.relative_to(BASE_DIR).parts)
+        except ValueError:
+            return False
+        return not bool(rel_parts & ignored_parts)
+
+    worker_cmd = [sys.executable, str(Path(__file__).resolve()), "--worker"]
+
+    def _spawn() -> subprocess.Popen:
+        return subprocess.Popen(worker_cmd, cwd=str(BASE_DIR))
+
+    def _stop(proc: Optional[subprocess.Popen]) -> None:
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+
+    print("====================================================")
+    print("  PortableHub 便携应用管理中心已启动")
     print(f"  访问地址: http://{HOST}:{PORT}")
     print(f"  管理目录: {APPS_ROOT}")
-    print(f"====================================================")
-    uvicorn.run(app, host=HOST, port=PORT, log_level="info")
+    print("  自动热加载: 已开启 (*.py / static/* / config/*.json)")
+    print("====================================================", flush=True)
+
+    worker = _spawn()
+    try:
+        for changes in watch(BASE_DIR, watch_filter=_py_filter, debounce=300):
+            changed_names = sorted({Path(p).name for _, p in changes})
+            print(
+                f"[HotReload] 检测到源码修改: {', '.join(changed_names)}，正在热重载后端...",
+                flush=True,
+            )
+            _stop(worker)
+            worker = _spawn()
+    except KeyboardInterrupt:
+        print("\n[PortableHub] 正在停止服务...", flush=True)
+    finally:
+        _stop(worker)
+
+
+if __name__ == "__main__":
+    import sys
+
+    is_worker = "--worker" in sys.argv
+    enable_reload = (not is_worker) and os.environ.get("PORTABLEHUB_NO_RELOAD", "0") != "1"
+    if enable_reload:
+        _run_with_hot_reload()
+    else:
+        uvicorn.run(app, host=HOST, port=PORT, timeout_graceful_shutdown=2, log_level="info")

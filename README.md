@@ -2,9 +2,13 @@
 
 管理 `C:\portable_apps` 目录下所有免安装便携应用程序的本地 Web 管理指挥台。
 
-## 启动方式
+## 启动方式与热加载
 - 双击上级目录的 `C:\portable_apps\启动软件管理器.bat`，或直接运行本目录下的 `start.bat`。
 - 默认使用 `C:\pixi_env\.pixi\envs\default\python.exe` 启动 FastAPI 服务并自动打开浏览器访问 `http://127.0.0.1:8765`。
+- **全栈自动热加载**：
+  - 修改任意 `*.py` 源码，Uvicorn (`watchfiles`) 自动热重载后端（排除 `data/` 与 `static/`，运行写入不误触发重启）。
+  - 修改 `config/*.json`，内存配置缓存自动热重载。
+  - 修改 `static/styles.css`，前端无刷新热替换样式；修改 `static/index.html` / `static/app.js`，浏览器自动同步刷新。
 
 ## 数据与配置分离
 - `config/app_config.json`：分类列表、扫描忽略目录、多应用目录（如 `bin`）、套件聚合规则与纯 CLI 目录名单（支持热重载，修改后无需重启服务）。
