@@ -63,9 +63,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           <span>生成快捷方式</span>
         </button>
-        <button class="btn btn-ghost" id="btnRescan" onclick="rescanApps()" title="重新扫描本地目录与版本">
+        <button class="btn btn-ghost" id="btnScanNew" onclick="scanNewApps()" title="极速只扫描新增加的应用（包括 bin/ 中新放入的工具），不重扫已有软件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          <span>扫描新增</span>
+        </button>
+        <button class="btn btn-icon" id="btnRescan" onclick="rescanApps()" title="全量重新扫描：刷新全部版本、体积、图标并清理已删除软件">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
-          <span>扫描</span>
         </button>
         <button class="btn btn-icon" id="btnTheme" onclick="cycleTheme()" title="切换炫酷主题 (赛博暗夜 / 极光深蓝 / 晴空玻璃)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>

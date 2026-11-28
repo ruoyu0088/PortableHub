@@ -135,6 +135,8 @@ function matchesSearchQuery(a, q) {
     a.name,
     a.folder,
     a.exe_rel,
+    a.source_container,
+    ...(a.member_exes || []),
     a.subtitle,
     a.summary,
     a.description,
@@ -478,6 +480,45 @@ async function checkSingleUpdate(folder, btnEl = null) {
   }
 }
 
+async function scanNewApps() {
+  const btn = document.getElementById("btnScanNew");
+  if (btn) {
+    btn.classList.add("spin");
+    btn.disabled = true;
+  }
+  try {
+    const res = await api("/api/scan/new", { method: "POST" });
+    STATE.apps = res.apps || [];
+    STATE.stats = res.stats || {};
+    renderStats();
+    renderCategories();
+    renderApps();
+
+    const added = res.added || [];
+    const migrated = res.migrated || [];
+    const parts = [];
+    if (added.length) {
+      const names = added.slice(0, 5).map((x) => x.name).join("、");
+      parts.push(`新增 ${added.length} 款：${names}${added.length > 5 ? " 等" : ""}`);
+    }
+    if (migrated.length) {
+      parts.push(`自动识别改名/升级 ${migrated.length} 款`);
+    }
+    if (parts.length) {
+      showToast(`扫描新增完成 — ${parts.join("；")}`, "success");
+    } else {
+      showToast(`未发现新增应用（当前共 ${STATE.apps.length} 款）`);
+    }
+  } catch (e) {
+    showToast(`扫描新增失败: ${e.message}`, "error");
+  } finally {
+    if (btn) {
+      btn.classList.remove("spin");
+      btn.disabled = false;
+    }
+  }
+}
+
 async function rescanApps() {
   const btn = document.getElementById("btnRescan");
   btn.classList.add("spin");
@@ -489,7 +530,12 @@ async function rescanApps() {
     renderStats();
     renderCategories();
     renderApps();
-    showToast(`目录扫描完成，共收录 ${STATE.apps.length} 款便携应用`, "success");
+    const extra = [];
+    if (res.added?.length) extra.push(`新增 ${res.added.length}`);
+    if (res.migrated?.length) extra.push(`改名迁移 ${res.migrated.length}`);
+    if (res.removed?.length) extra.push(`移除 ${res.removed.length}`);
+    const suffix = extra.length ? `（${extra.join("，")}）` : "";
+    showToast(`全量扫描完成，共收录 ${STATE.apps.length} 款便携应用${suffix}`, "success");
   } catch (e) {
     showToast(`扫描失败: ${e.message}`, "error");
   } finally {
@@ -774,8 +820,13 @@ function renderDetailModal(app) {
           <div class="detail-panel">
             <div class="panel-heading">⚙ 技术档案与本地信息</div>
             <div class="meta-table">
-              <div class="meta-row"><span class="meta-key">目录 / 文件名</span><span class="meta-val">${esc(app.folder)}</span></div>
+              <div class="meta-row"><span class="meta-key">目录 / 标识</span><span class="meta-val">${esc(app.folder)}</span></div>
               <div class="meta-row"><span class="meta-key">主启动文件</span><span class="meta-val">${esc(app.exe_rel || "无独立 EXE")}</span></div>
+              ${
+                (app.member_exes || []).length > 1
+                  ? `<div class="meta-row"><span class="meta-key">包含程序组</span><span class="meta-val">${esc(app.member_exes.join(", "))}</span></div>`
+                  : ""
+              }
               <div class="meta-row"><span class="meta-key">占用空间</span><span class="meta-val">${esc(app.size_human)} (${app.file_count || 0} 个文件)</span></div>
               <div class="meta-row"><span class="meta-key">技术栈</span><span class="meta-val">${esc(app.tech_stack || "--")}</span></div>
               <div class="meta-row"><span class="meta-key">开源协议</span><span class="meta-val">${esc(app.license || "--")}</span></div>

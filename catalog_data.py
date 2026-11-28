@@ -14,6 +14,45 @@ IGNORED_DIRS = {
     "$RECYCLE.BIN",
 }
 
+# Directories that act as multi-app toolboxes (each tool or tool-suite becomes its own app entry)
+MULTI_APP_DIRS = {"bin"}
+
+# Known multi-binary suites inside MULTI_APP_DIRS so companion executables are grouped into one app
+BIN_SUITES = {
+    "imagemagick": {
+        "primary": "magick.exe",
+        "members": {"magick", "compare", "composite", "conjure", "identify", "mogrify", "montage", "stream"},
+        "catalog_key": "imagemagick",
+    },
+    "ffmpeg": {
+        "primary": "ffmpeg.exe",
+        "fallback_primaries": ["ffprobe.exe", "ffplay.exe"],
+        "members": {"ffmpeg", "ffplay", "ffprobe"},
+        "catalog_key": "bin::ffmpeg",
+    },
+    "uv": {
+        "primary": "uv.exe",
+        "members": {"uv", "uvx", "uvw"},
+        "catalog_key": "bin::uv",
+    },
+    "pandoc": {
+        "primary": "pandoc.exe",
+        "members": {"pandoc"},
+        "catalog_key": "bin::pandoc",
+    },
+    "mpatch": {
+        "primary": "mpatch.exe",
+        "members": {"mpatch"},
+        "catalog_key": "bin::mpatch",
+    },
+    "7zip": {
+        "primary": "7z.exe",
+        "fallback_primaries": ["7za.exe", "7zfm.exe"],
+        "members": {"7z", "7za", "7zg", "7zfm"},
+        "catalog_key": "7zip",
+    },
+}
+
 CATEGORIES = [
     {"id": "all", "name": "全部应用", "icon": "grid", "color": "#00f0ff"},
     {"id": "creative", "name": "创意设计", "icon": "palette", "color": "#ff2e93"},
@@ -88,11 +127,11 @@ CATALOG = {
             "https://learn.microsoft.com/en-us/sysinternals/downloads/media/autoruns/autoruns.png"
         ],
     },
-    "bin": {
-        "name": "CLI 核心多媒体与文档工具集",
-        "subtitle": "ImageMagick / FFmpeg / Pandoc / uv 命令行军火库",
+    "bin::uv": {
+        "name": "uv (Astral Python 包管理器)",
+        "subtitle": "Rust 编写的下一代超高速 Python 包与项目管理神器",
         "category": "dev",
-        "tags": ["CLI", "FFmpeg", "Pandoc", "uv", "ImageMagick"],
+        "tags": ["Python", "包管理", "Rust", "CLI", "开源"],
         "homepage": "https://docs.astral.sh/uv/",
         "repo_url": "https://github.com/astral-sh/uv",
         "github_repo": "astral-sh/uv",
@@ -100,28 +139,115 @@ CATALOG = {
         "exe": "uv.exe",
         "version_cmd": ["uv.exe", "--version"],
         "version_regex": r"uv\s+([\d.]+)",
-        "license": "Mixed Open Source (MIT / Apache-2.0 / GPL)",
-        "tech_stack": "Rust / C / Haskell",
+        "license": "Apache-2.0 / MIT",
+        "tech_stack": "Rust",
         "accent": "#10b981",
-        "summary": "集中收纳了日常高频使用的绿色命令行神器，包括极速 Python 包管理器 uv、全能文档转换引擎 Pandoc、音视频处理组件 FFplay/FFprobe 与图像处理 ImageMagick。",
+        "summary": "Astral 团队使用 Rust 打造的极速 Python 包与项目管理器（含 uv / uvx / uvw），依赖解析与安装速度比 pip 快 10-100 倍，一站替代 pip、venv、pipx 与 pyenv。",
         "description": (
-            "`bin` 目录作为环境变量 PATH 的统一便携工具仓，汇聚了多个业界顶级的命令行二进制工具，免去逐个安装的烦恼：\n\n"
-            "- **uv (Astral)**：Rust 编写的极速 Python 包与项目管理器，比 pip 快 10-100 倍，支持虚拟环境与 Python 版本管理。\n"
-            "- **Pandoc**：通用文档格式转换瑞士军刀，可在 Markdown、Word(.docx)、PDF、LaTeX、HTML、EPUB 之间自由互转。\n"
-            "- **ImageMagick**：强大的命令行图像批处理引擎，支持 200+ 种图片格式转换、裁剪、拼接与滤镜处理。\n"
-            "- **FFprobe / FFplay**：FFmpeg 家族的媒体流深度信息分析器与轻量播放器。"
+            "uv 彻底重塑了 Python 开发环境管理体验。凭借 Rust 的极致并发性能与全局硬链接缓存，创建虚拟环境仅需毫秒级，安装大型科学计算依赖包从数分钟缩短至数秒。\n\n"
+            "本套件位于 `bin/` 目录，包含 `uv.exe`（项目/依赖/Python版本管理）、`uvx.exe`（零安装临时运行 CLI 工具，替代 pipx）与 `uvw.exe`（无控制台窗口启动器）。"
         ),
         "features": [
-            "uv：极速依赖解析与安装，兼容 pip / venv / pipx 工作流",
-            "Pandoc：支持 Lua 过滤器、引用文献与模板定制的学术/工程文档转换",
-            "ImageMagick：批量缩放、格式互转、水印叠加与图像对比（compare/magick）",
-            "FFprobe / FFplay：毫秒级查看音视频编码参数与极简媒体回放",
-            "统一单目录收纳，加入系统 PATH 即可全局随时调用"
+            "10-100 倍于传统 pip 的依赖解析、并行下载与全局缓存复用速度",
+            "统一整合 pip、pip-tools、virtualenv、pipx (uvx)、poetry 与 pyenv 工作流",
+            "自动下载和管理多版本独立 Python 解释器，支持跨平台 `uv.lock` 锁文件",
+            "单文件零依赖 Rust 二进制，完美适配便携开发环境"
         ],
-        "use_cases": "自动化批处理脚本、Python 极速环境管理、Markdown/学术文档转换与媒体分析。",
+        "use_cases": "高速搭建 Python 虚拟环境、用 uvx 一键运行 Python CLI 工具、管理多版本 Python。",
         "screenshots": [
             "https://opengraph.githubassets.com/1/astral-sh/uv"
         ],
+    },
+    "bin::pandoc": {
+        "name": "Pandoc",
+        "subtitle": "学术与工程界最强的全能通用文档格式转换瑞士军刀",
+        "category": "office",
+        "tags": ["文档转换", "Markdown", "LaTeX", "DOCX", "CLI"],
+        "homepage": "https://pandoc.org/",
+        "repo_url": "https://github.com/jgm/pandoc",
+        "github_repo": "jgm/pandoc",
+        "update_source": "github_release",
+        "exe": "pandoc.exe",
+        "version_cmd": ["pandoc.exe", "--version"],
+        "version_regex": r"pandoc(?:\.exe)?\s+([\d.]+)",
+        "license": "GPL-2.0+",
+        "tech_stack": "Haskell / Lua",
+        "accent": "#38bdf8",
+        "summary": "Haskell 编写的通用标记语言与办公文档转换引擎，支持 Markdown、Word (.docx)、PDF、LaTeX、HTML、EPUB、PowerPoint、reStructuredText 等数十种格式高质量互转。",
+        "description": (
+            "Pandoc 是技术写作、科研出版与自动化文档流水线的核心基石。通过内部的抽象文档语法树（AST），它能在几乎所有常见标记语言与办公文档格式之间实现精准转换。\n\n"
+            "支持丰富的扩展能力：内置 Lua 过滤器可编程改写文档结构、原生支持 BibTeX / CSL 学术参考文献自动排版、LaTeX 数学公式渲染、自定义 `.docx` / `.pptx` 参考样式模板，以及作为 Quarto 等出版系统的底层引擎运行。"
+        ),
+        "features": [
+            "支持 40+ 种输入格式与 60+ 种输出格式自由互转（Markdown / DOCX / PDF / HTML / EPUB / LaTeX）",
+            "内置 Lua 脚本过滤器与 JSON AST 接口，可高度定制文档排版变换",
+            "专业学术出版能力：交叉引用、脚注、BibTeX 参考文献与数千种 CSL 引用样式",
+            "支持自定义 Word/PPT 参考模板（--reference-doc），批量生成企业/论文规范文档"
+        ],
+        "use_cases": "Markdown 一键转 Word/PDF/PPT、论文格式转换、自动化技术手册构建流水线。",
+        "screenshots": [
+            "https://opengraph.githubassets.com/1/jgm/pandoc"
+        ],
+    },
+    "bin::ffmpeg": {
+        "name": "FFmpeg 音视频套件",
+        "subtitle": "全球多媒体世界的基石：音视频编解码、分析与轻量回放套件",
+        "category": "media",
+        "tags": ["音视频处理", "FFprobe", "FFplay", "转码", "CLI"],
+        "homepage": "https://ffmpeg.org/",
+        "repo_url": "https://github.com/GyanD/codexffmpeg",
+        "github_repo": "GyanD/codexffmpeg",
+        "update_source": "github_release",
+        "exe": "ffprobe.exe",
+        "version_cmd": ["ffprobe.exe", "-version"],
+        "version_regex": r"version\s+(?:N-\d+-g[0-9a-f]+-(\d{8})|(\d+\.\d+(?:\.\d+)?))",
+        "license": "LGPL-2.1+ / GPL-2.0+",
+        "tech_stack": "C / Assembly / libavcodec / libavformat",
+        "accent": "#a855f7",
+        "summary": "业界无可替代的开源多媒体处理框架（位于 bin/，包含 ffplay、ffprobe 及 avcodec/avformat 等核心动态库），几乎通吃人类历史上所有音视频封装与编码格式。",
+        "description": (
+            "FFmpeg 是 VLC、OBS、Chrome、Blender 等无数软件背后的音视频心脏。本目录 `bin/` 中集成其动态库与工具组件（`ffprobe.exe` 媒体流深度探测器、`ffplay.exe` 极简 SDL2 播放器，以及 `avcodec` / `avformat` / `avfilter` / `swscale` 共享库）。\n\n"
+            "可用于毫秒级分析视频编码参数（码率、帧率、色彩空间、HDR 元数据、音轨字幕流），也可直接配合脚本进行音视频剪辑、无损封装转换、抽帧与实时流调试。"
+        ),
+        "features": [
+            "ffprobe：一键以文本/JSON 精确探测任意音视频文件的编解码、HDR、帧率与流元数据",
+            "ffplay：极简轻量级命令行多媒体播放器，支持硬件加速与实时滤镜预览",
+            "完整配套共享动态库（avcodec-62 / avformat-62 / avfilter-11），可供多工具共享调用",
+            "全面覆盖 H.264、HEVC、AV1、VP9、ProRes、FLAC、Opus、MKV、MP4、HLS 等全格式"
+        ],
+        "use_cases": "媒体文件编码参数分析、视频流/RTSP 快速预览调试、音视频批处理脚本底层引擎。",
+        "screenshots": [
+            "https://opengraph.githubassets.com/1/FFmpeg/FFmpeg"
+        ],
+    },
+    "bin::mpatch": {
+        "name": "mpatch",
+        "subtitle": "专为 AI/LLM 生成代码打造的高容错上下文智能补丁工具",
+        "category": "dev",
+        "tags": ["代码补丁", "AI辅助", "Diff", "CLI", "Rust"],
+        "homepage": "https://github.com/mikeldking/mpatch",
+        "repo_url": "https://github.com/mikeldking/mpatch",
+        "github_repo": "mikeldking/mpatch",
+        "update_source": "none",
+        "exe": "mpatch.exe",
+        "version_cmd": ["mpatch.exe", "--version"],
+        "version_regex": r"mpatch\s+([\d.]+)",
+        "license": "Open Source",
+        "tech_stack": "Rust / CLI",
+        "accent": "#10b981",
+        "summary": "针对大模型输出代码修改而设计的高鲁棒性命令行补丁工具，基于模糊上下文语义匹配而非脆弱的行号，自动兼容 Unified Diff、Markdown 代码块、Aider 搜索替换块与冲突标记。",
+        "description": (
+            "传统 `patch` / `git apply` 在面对 AI 大模型生成的代码补丁时，常因行号轻微偏移或缩进差异而直接报错失败。`mpatch` 正是为此痛点而生。\n\n"
+            "它通过搜索代码上下文片段精准定位修改点，自动识别标准 Unified Diff、Markdown 代码围栏、Aider Search/Replace 块以及 Git Conflict Markers，支持从文件或标准输入管道读取补丁并安全落地到目标源码文件。"
+        ),
+        "features": [
+            "基于上下文模糊匹配定位代码变更，彻底摆脱传统 patch 对精确行号的脆弱依赖",
+            "自动识别 Unified Diff、Markdown 补丁块、Aider SEARCH/REPLACE 块与冲突标记",
+            "支持从文件、标准输入（stdin）管道直接应用修改，轻松融入 AI 编码工作流",
+            "单文件极速绿色二进制，零依赖随时调用"
+        ],
+        "use_cases": "将 ChatGPT/Claude/Gemini 生成的 Diff 或代码块一键安全合入本地源码项目。",
+        "screenshots": [],
     },
     "cadcraft": {
         "name": "CADCraft",

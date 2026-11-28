@@ -32,6 +32,7 @@ from scanner import (
     load_saved_db,
     save_db,
     scan_all_apps,
+    scan_apps,
 )
 from screenshots import USER_AGENT as SHOT_UA
 from screenshots import fetch_screenshots_for_app
@@ -175,15 +176,47 @@ async def get_apps():
     }
 
 
-@app.post("/api/scan")
-async def rescan_apps():
+@app.post("/api/scan/new")
+async def scan_new_only():
+    """Fast incremental scan: only discover newly added apps (and migrate renamed folders)."""
     async with _DB_LOCK:
-        db = await asyncio.to_thread(scan_all_apps, True, True)
+        res = await asyncio.to_thread(scan_apps, True, True, True)
+    db = res["db"]
     apps_list = sorted(
         db.get("apps", {}).values(),
         key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
     )
-    return {"ok": True, "apps": apps_list, "stats": _compute_stats(db)}
+    return {
+        "ok": True,
+        "mode": "new_only",
+        "added": res["added"],
+        "migrated": res["migrated"],
+        "added_count": len(res["added"]),
+        "migrated_count": len(res["migrated"]),
+        "apps": apps_list,
+        "stats": _compute_stats(db),
+    }
+
+
+@app.post("/api/scan")
+async def rescan_apps():
+    """Full scan: refresh all versions, disk sizes, icons, and prune deleted entries."""
+    async with _DB_LOCK:
+        res = await asyncio.to_thread(scan_apps, False, True, True)
+    db = res["db"]
+    apps_list = sorted(
+        db.get("apps", {}).values(),
+        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
+    )
+    return {
+        "ok": True,
+        "mode": "full",
+        "added": res["added"],
+        "migrated": res["migrated"],
+        "removed": res["removed"],
+        "apps": apps_list,
+        "stats": _compute_stats(db),
+    }
 
 
 @app.get("/api/tasks/status")

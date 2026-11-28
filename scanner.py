@@ -17,7 +17,7 @@ import win32con
 import win32gui
 import win32ui
 
-from catalog_data import CATALOG, IGNORED_DIRS
+from catalog_data import BIN_SUITES, CATALOG, IGNORED_DIRS, MULTI_APP_DIRS
 
 BASE_DIR = Path(__file__).resolve().parent
 APPS_ROOT = BASE_DIR.parent
@@ -33,6 +33,133 @@ for _d in (ICONS_DIR, SCREENSHOTS_DIR, DATA_DIR):
 
 def sanitize_id(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]+", "_", name).strip("_") or "app"
+
+
+def normalize_token(s: str) -> str:
+    """
+    Normalize a folder name, exe stem, or PE ProductName into a version/arch-agnostic
+    identity token so renamed or version-suffixed folders still match the same app.
+    """
+    if not s:
+        return ""
+    t = s.lower().strip()
+    # Strip trailing .exe / .bat / .cmd
+    t = re.sub(r"\.(?:exe|bat|cmd)$", "", t)
+    # Remove version numbers like 2.43.1, 2026.10.30, v4.9, 4.9p (treat _ as separator too!)
+    t = re.sub(r"(?:^|[-_.\s])v?\d{4}\.\d{1,2}\.\d{1,2}(?=$|[-_.\s])", "", t)
+    t = re.sub(r"(?:^|[-_.\s])v?\d+(?:\.\d+)+p?(?=$|[-_.\s])", "", t)
+    # Remove common portable / arch / edition suffixes (loop in case multiple consecutive suffixes)
+    suffix_pat = re.compile(
+        r"(?:^|[-_.\s])(?:portable|light|lite|win64|win32|windows|x64|x86|amd64|arm64|64bit|32bit|setup|installer|release|nightly|clone|desktop|gui|qt|cli|suite|application|app)(?=$|[-_.\s])"
+    )
+    while True:
+        nt = suffix_pat.sub("", t)
+        if nt == t:
+            break
+        t = nt
+    # Remove trailing standalone 64 / 32 / _p / -p (e.g., mpc-hc64, WinBin2Iso_p, AutoHotkey64)
+    t = re.sub(r"(?:[_-]p|64|32)$", "", t)
+    # Keep only lowercase alphanumeric characters
+    t = re.sub(r"[^a-z0-9]+", "", t)
+    return t
+
+
+_CATALOG_INDEX_CACHE: Optional[Dict[str, Dict[str, str]]] = None
+
+
+def _get_catalog_indexes() -> Dict[str, Dict[str, str]]:
+    global _CATALOG_INDEX_CACHE
+    if _CATALOG_INDEX_CACHE is not None:
+        return _CATALOG_INDEX_CACHE
+    by_exe: Dict[str, str] = {}
+    by_name: Dict[str, str] = {}
+    by_dir: Dict[str, str] = {}
+    for k, meta in CATALOG.items():
+        exe = meta.get("exe") or ""
+        if exe:
+            nt = normalize_token(Path(exe).stem)
+            if nt and nt not in by_exe:
+                by_exe[nt] = k
+        nm = normalize_token(meta.get("name", ""))
+        if nm and nm not in by_name:
+            by_name[nm] = k
+        dk = normalize_token(k.split("::")[-1])
+        if dk and dk not in by_dir:
+            by_dir[dk] = k
+    _CATALOG_INDEX_CACHE = {"exe": by_exe, "name": by_name, "dir": by_dir}
+    return _CATALOG_INDEX_CACHE
+
+
+def match_catalog_entry(
+    entry_key: str,
+    exe_path: Optional[Path],
+    pe_info: Dict[str, str],
+    suite_catalog_key: str = "",
+) -> Tuple[str, Dict[str, Any]]:
+    """
+    Match a discovered app against CATALOG using multi-dimensional identity
+    (exact key -> suite hint -> normalized exe -> PE ProductName -> normalized folder).
+    """
+    if entry_key in CATALOG:
+        return entry_key, CATALOG[entry_key]
+    if suite_catalog_key and suite_catalog_key in CATALOG:
+        return suite_catalog_key, CATALOG[suite_catalog_key]
+
+    idx = _get_catalog_indexes()
+    if exe_path:
+        nt_exe = normalize_token(exe_path.stem)
+        if nt_exe and nt_exe in idx["exe"]:
+            ck = idx["exe"][nt_exe]
+            return ck, CATALOG[ck]
+    pn = pe_info.get("ProductName", "")
+    if pn and "shimgen" not in pn.lower():
+        nt_pn = normalize_token(pn)
+        if nt_pn and nt_pn in idx["name"]:
+            ck = idx["name"][nt_pn]
+            return ck, CATALOG[ck]
+        if nt_pn and nt_pn in idx["dir"]:
+            ck = idx["dir"][nt_pn]
+            return ck, CATALOG[ck]
+
+    raw_name = entry_key.split("::")[-1]
+    nt_dir = normalize_token(raw_name)
+    if nt_dir and nt_dir in idx["dir"]:
+        ck = idx["dir"][nt_dir]
+        return ck, CATALOG[ck]
+    if nt_dir and nt_dir in idx["name"]:
+        ck = idx["name"][nt_dir]
+        return ck, CATALOG[ck]
+    return "", {}
+
+
+def compute_identity_tokens(
+    entry_key: str,
+    exe_path: Optional[Path],
+    pe_info: Dict[str, str],
+    source_container: str = "",
+) -> List[str]:
+    """Compute stable identity tokens (exe / PE ProductName / normalized dir) for rename & dedup matching."""
+    tokens: List[str] = []
+    if exe_path:
+        nt_exe = normalize_token(exe_path.stem)
+        if nt_exe:
+            tokens.append(f"exe:{nt_exe}")
+    pn = pe_info.get("ProductName", "")
+    if pn and "shimgen" not in pn.lower():
+        nt_pn = normalize_token(pn)
+        if nt_pn and len(nt_pn) >= 3:
+            tokens.append(f"pe:{nt_pn}")
+    if source_container:
+        sub = normalize_token(entry_key.split("::")[-1])
+        if sub:
+            tokens.append(f"suite:{source_container}:{sub}")
+    else:
+        nt_dir = normalize_token(entry_key)
+        if nt_dir and len(nt_dir) >= 3:
+            tokens.append(f"dir:{nt_dir}")
+    # Preserve order while deduplicating
+    seen = set()
+    return [t for t in tokens if not (t in seen or seen.add(t))]
 
 
 def clean_version_str(ver: Optional[str]) -> str:
@@ -116,7 +243,7 @@ def detect_local_version(app_path: Path, exe_path: Optional[Path], meta: Dict[st
             except Exception:
                 pass
 
-    # 2. Explicit version_cmd (fast CLI tools like quarto, uv, pixi)
+    # 2. Explicit version_cmd (fast CLI tools like quarto, uv, pixi, pandoc, mpatch, ffprobe)
     vcmd = meta.get("version_cmd")
     if vcmd and app_path.is_dir():
         cmd = [str(app_path / vcmd[0])] + list(vcmd[1:])
@@ -126,14 +253,15 @@ def detect_local_version(app_path: Path, exe_path: Optional[Path], meta: Dict[st
                     cmd,
                     capture_output=True,
                     text=True,
-                    timeout=3,
+                    timeout=5,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 out = (r.stdout + "\n" + r.stderr).strip()
                 if vregex:
                     m = re.search(vregex, out, re.I)
                     if m:
-                        return clean_version_str(m.group(1))
+                        grp = next((g for g in m.groups() if g), m.group(0))
+                        return clean_version_str(grp)
                 elif out:
                     return clean_version_str(out.splitlines()[0])
             except Exception:
@@ -432,15 +560,146 @@ def save_db(db: Dict[str, Any]) -> None:
     tmp.replace(DB_PATH)
 
 
-def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dict[str, Any]:
-    """
-    Scan c:\\portable_apps, merge with CATALOG and user overrides in apps_db.json,
-    detect real local versions, icons, local cached screenshots, and folder stats.
-    """
-    db = load_saved_db()
-    existing_apps: Dict[str, Any] = db.get("apps", {})
-    found_keys = set()
+def _probe_cli_version(exe_path: Path) -> str:
+    """Safely run `--version` on standalone CLI tools inside multi-app dirs (e.g., bin/)."""
+    if not exe_path.is_file() or exe_path.suffix.lower() != ".exe":
+        return ""
+    for flag in ("--version", "-V"):
+        try:
+            r = subprocess.run(
+                [str(exe_path), flag],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            out = (r.stdout + "\n" + r.stderr).strip()
+            if out:
+                first_lines = "\n".join(out.splitlines()[:3])
+                m = re.search(r"(?:^|[\s/vV])(\d{4}\.\d{1,2}\.\d{1,2}|\d+\.\d+(?:\.\d+){0,2})", first_lines)
+                if m:
+                    return clean_version_str(m.group(1))
+        except Exception:
+            continue
+    return ""
 
+
+def discover_multi_app_dir(container_dir: Path) -> List[Dict[str, Any]]:
+    """
+    Split a multi-app toolbox directory (such as `bin/`) into distinct logical apps:
+    1. Group known multi-binary suites via BIN_SUITES (ImageMagick, FFmpeg, uv, Pandoc, mpatch, etc.)
+    2. Group remaining executables that share the same non-empty PE ProductName
+    3. Treat every remaining standalone .exe as its own independent app entry (`bin::<norm_stem>`)
+    """
+    container_name = container_dir.name
+    exes: List[Path] = []
+    try:
+        for f in sorted(container_dir.iterdir(), key=lambda x: x.name.lower()):
+            if f.is_file() and f.suffix.lower() == ".exe":
+                exes.append(f)
+    except OSError:
+        return []
+
+    targets: List[Dict[str, Any]] = []
+    used: set = set()
+
+    # 1. Known suites
+    for suite_id, cfg in BIN_SUITES.items():
+        members_set = {m.lower() for m in cfg.get("members", set())}
+        matched = [f for f in exes if f.stem.lower() in members_set and f not in used]
+        if not matched:
+            continue
+        for m in matched:
+            used.add(m)
+
+        # Pick primary exe
+        primary: Optional[Path] = None
+        pref_names = [cfg.get("primary", "")] + list(cfg.get("fallback_primaries", []))
+        for pn in pref_names:
+            if not pn:
+                continue
+            cand = next((f for f in matched if f.name.lower() == pn.lower()), None)
+            if cand:
+                primary = cand
+                break
+        if primary is None:
+            primary = matched[0]
+
+        targets.append(
+            {
+                "entry_key": f"{container_name}::{suite_id}",
+                "path": container_dir,
+                "exe_path": primary,
+                "member_exes": [f.name for f in matched],
+                "member_paths": matched,
+                "source_container": container_name,
+                "suite_catalog_key": cfg.get("catalog_key", ""),
+                "is_cli_tool": True,
+            }
+        )
+
+    # 2. Remaining .exe files: group by shared PE ProductName if multiple share the same ProductName
+    remaining = [f for f in exes if f not in used]
+    pe_groups: Dict[str, List[Path]] = {}
+    pe_cache: Dict[Path, Dict[str, str]] = {}
+    standalone: List[Path] = []
+
+    for f in remaining:
+        vi = get_exe_version_info(f)
+        pe_cache[f] = vi
+        pn = (vi.get("ProductName") or "").strip()
+        if pn and "shimgen" not in pn.lower():
+            key = normalize_token(pn)
+            if key:
+                pe_groups.setdefault(key, []).append(f)
+                continue
+        standalone.append(f)
+
+    for grp_key, files in pe_groups.items():
+        if len(files) >= 2:
+            # Prefer exe matching group key or largest
+            files_sorted = sorted(
+                files,
+                key=lambda x: (0 if normalize_token(x.stem) == grp_key else 1, -x.stat().st_size),
+            )
+            primary = files_sorted[0]
+            targets.append(
+                {
+                    "entry_key": f"{container_name}::{grp_key}",
+                    "path": container_dir,
+                    "exe_path": primary,
+                    "member_exes": [f.name for f in files],
+                    "member_paths": files,
+                    "source_container": container_name,
+                    "suite_catalog_key": "",
+                    "is_cli_tool": True,
+                }
+            )
+        else:
+            standalone.extend(files)
+
+    # 3. Remaining standalone .exe tools inside bin/
+    for f in sorted(standalone, key=lambda x: x.name.lower()):
+        norm = normalize_token(f.stem) or sanitize_id(f.stem).lower()
+        targets.append(
+            {
+                "entry_key": f"{container_name}::{norm}",
+                "path": container_dir,
+                "exe_path": f,
+                "member_exes": [f.name],
+                "member_paths": [f],
+                "source_container": container_name,
+                "suite_catalog_key": "",
+                "is_cli_tool": True,
+            }
+        )
+
+    return targets
+
+
+def discover_all_targets() -> List[Dict[str, Any]]:
+    """Discover all top-level portable apps AND individual apps inside MULTI_APP_DIRS (e.g. bin/)."""
+    targets: List[Dict[str, Any]] = []
     entries = sorted(APPS_ROOT.iterdir(), key=lambda p: p.name.lower())
     for entry in entries:
         folder_name = entry.name
@@ -448,36 +707,182 @@ def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dic
             continue
         if entry.is_file() and entry.suffix.lower() not in (".exe",):
             continue
+        if entry.is_dir() and folder_name in MULTI_APP_DIRS:
+            targets.extend(discover_multi_app_dir(entry))
+            continue
+        targets.append(
+            {
+                "entry_key": folder_name,
+                "path": entry,
+                "exe_path": None,
+                "member_exes": [],
+                "member_paths": [],
+                "source_container": "",
+                "suite_catalog_key": "",
+                "is_cli_tool": False,
+            }
+        )
+    return targets
 
-        found_keys.add(folder_name)
-        app_id = sanitize_id(folder_name)
-        catalog_meta = CATALOG.get(folder_name, {})
-        saved = existing_apps.get(folder_name, {})
+
+def _record_exists_on_disk(record: Dict[str, Any]) -> bool:
+    """Check whether an existing DB record still exists on disk."""
+    p = Path(record.get("path", ""))
+    if not p.exists():
+        return False
+    if record.get("source_container"):
+        ep = Path(record.get("exe_path", ""))
+        return ep.is_file()
+    return True
+
+
+def _strong_tokens(tokens: List[str]) -> set:
+    """Return high-confidence identity tokens (exe & PE ProductName) safe for rename migration."""
+    return {t for t in tokens if t.startswith(("exe:", "pe:"))}
+
+
+def scan_apps(
+    only_new: bool = False,
+    compute_sizes: bool = True,
+    extract_icons: bool = True,
+) -> Dict[str, Any]:
+    """
+    Scan c:\\portable_apps (including multi-app toolboxes like `bin/`).
+    - Uses multi-dimensional identity fingerprinting (exe stem, PE ProductName, normalized dir)
+      so renamed/version-suffixed folders still match catalog metadata AND migrate user edits!
+    - When `only_new=True`, skips all already-tracked apps (instant incremental scan) and only
+      scans newly added apps (plus migrates renamed folders whose old path disappeared).
+    Returns: {"db": db, "added": [...], "migrated": [...], "removed": [...]}
+    """
+    db = load_saved_db()
+    existing_apps: Dict[str, Any] = db.get("apps", {})
+
+    # Backfill identity tokens on legacy existing records so rename matching works seamlessly
+    missing_old_keys: Dict[str, Dict[str, Any]] = {}
+    for k, rec in existing_apps.items():
+        if not rec.get("identity_tokens"):
+            ep = Path(rec["exe_path"]) if rec.get("exe_path") else None
+            vi = get_exe_version_info(ep) if ep and ep.is_file() else {}
+            rec["identity_tokens"] = compute_identity_tokens(k, ep, vi, rec.get("source_container", ""))
+        if not _record_exists_on_disk(rec):
+            missing_old_keys[k] = rec
+
+    targets = discover_all_targets()
+    found_keys = {t["entry_key"] for t in targets}
+    top_level_catalog_names = set()
+
+    # Check if we have split MULTI_APP_DIRS entries — if so, retire legacy monolithic container key (e.g. "bin")
+    retired_containers = [
+        c for c in MULTI_APP_DIRS if c in existing_apps and any(k.startswith(f"{c}::") for k in found_keys)
+    ]
+
+    added_list: List[Dict[str, str]] = []
+    migrated_list: List[Dict[str, str]] = []
+    removed_list: List[str] = []
+    migrated_old_keys_used: set = set()
+
+    # Track top-level names to disambiguate duplicate suite inside bin/ (e.g., ImageMagick vs ImageMagick (bin))
+    for k, rec in existing_apps.items():
+        if not rec.get("source_container") and rec.get("name"):
+            top_level_catalog_names.add(rec["name"].lower())
+
+    for target in targets:
+        entry_key = target["entry_key"]
+        entry: Path = target["path"]
+        source_container: str = target["source_container"]
+        is_multi_child = bool(source_container)
+
+        # FAST PATH for incremental scan (`only_new=True`): skip already tracked entries completely!
+        if only_new and entry_key in existing_apps:
+            continue
+
+        saved = existing_apps.get(entry_key, {})
         # Purge previously auto-saved Chocolatey/Scoop shim metadata if encountered
         if saved.get("name") and "shimgen" in saved["name"].lower():
             saved = {}
 
-        # Merge priority: saved user edits > catalog_meta > auto-detected
+        # Determine primary executable BEFORE catalog match so exe/PE fingerprints work!
+        if is_multi_child:
+            exe_path: Optional[Path] = target["exe_path"]
+        else:
+            # Preliminary catalog hint by exact folder name first, else heuristic exe finder
+            prelim_meta = CATALOG.get(entry_key, {})
+            exe_path = find_primary_exe(entry, prelim_meta)
+            if saved.get("exe_rel"):
+                custom_exe = entry / saved["exe_rel"] if entry.is_dir() else entry
+                if custom_exe.is_file() and not _is_shim_exe(custom_exe):
+                    exe_path = custom_exe
+
+        pe_info = (
+            get_exe_version_info(exe_path)
+            if exe_path and exe_path.is_file() and exe_path.suffix.lower() == ".exe" and not _is_shim_exe(exe_path)
+            else {}
+        )
+
+        # Multi-dimensional catalog lookup (folder -> suite -> exe -> PE ProductName -> normalized dir)
+        matched_cat_key, catalog_meta = match_catalog_entry(
+            entry_key, exe_path, pe_info, suite_catalog_key=target["suite_catalog_key"]
+        )
+        # If matched catalog specifies a better exe inside a normal folder (e.g. FreeCAD -> bin\FreeCAD.exe), honor it
+        if not is_multi_child and not saved.get("exe_rel") and catalog_meta.get("exe"):
+            cand_exe = entry / catalog_meta["exe"] if entry.is_dir() else entry
+            if cand_exe.is_file():
+                exe_path = cand_exe
+                if exe_path.suffix.lower() == ".exe" and not _is_shim_exe(exe_path):
+                    pe_info = get_exe_version_info(exe_path)
+
+        id_tokens = compute_identity_tokens(entry_key, exe_path, pe_info, source_container=source_container)
+        is_brand_new = entry_key not in existing_apps
+        migrated_from = ""
+
+        # If this is a new folder key, check if it's actually a RENAMED / UPGRADED version of a disappeared app!
+        if is_brand_new and not is_multi_child and missing_old_keys:
+            cur_strong = _strong_tokens(id_tokens)
+            for old_k, old_rec in missing_old_keys.items():
+                if old_k in migrated_old_keys_used or old_rec.get("source_container"):
+                    continue
+                old_strong = _strong_tokens(old_rec.get("identity_tokens", []))
+                if cur_strong and old_strong and (cur_strong & old_strong):
+                    saved = dict(old_rec)
+                    # Clear old path/version-tied fields so new folder & new version are detected freshly
+                    saved.pop("exe_rel", None)
+                    saved.pop("manual_version", None)
+                    migrated_from = old_k
+                    migrated_old_keys_used.add(old_k)
+                    break
+
+        app_id = sanitize_id(entry_key)
         merged_meta = {**catalog_meta}
-        exe_path = find_primary_exe(entry, catalog_meta)
-        if saved.get("exe_rel"):
-            custom_exe = entry / saved["exe_rel"] if entry.is_dir() else entry
-            if custom_exe.is_file() and not _is_shim_exe(custom_exe):
-                exe_path = custom_exe
 
         local_ver = detect_local_version(entry, exe_path, merged_meta)
+        if not local_ver and is_multi_child and exe_path:
+            local_ver = _probe_cli_version(exe_path)
         if saved.get("manual_version"):
             local_ver = saved["manual_version"]
 
         # Auto-info from exe if not in catalog
-        auto_name = folder_name
-        auto_desc = f"位于 `{folder_name}` 的绿色免安装便携应用程序。"
-        if not catalog_meta and exe_path and exe_path.suffix.lower() == ".exe" and not _is_shim_exe(exe_path):
-            vi = get_exe_version_info(exe_path)
-            if vi.get("ProductName"):
-                auto_name = vi["ProductName"]
-            if vi.get("FileDescription"):
-                auto_desc = vi["FileDescription"]
+        display_fallback = entry_key.split("::")[-1] if is_multi_child else entry_key
+        auto_name = display_fallback
+        auto_desc = (
+            f"位于 `{source_container}/` 工具箱目录中的便携命令行程序（主程序 `{exe_path.name}`）。"
+            if is_multi_child and exe_path
+            else f"位于 `{entry_key}` 的绿色免安装便携应用程序。"
+        )
+        if not catalog_meta and pe_info:
+            if pe_info.get("ProductName"):
+                auto_name = pe_info["ProductName"]
+            if pe_info.get("FileDescription"):
+                auto_desc = pe_info["FileDescription"]
+
+        # Disambiguate name if same tool also exists as standalone folder (e.g. bin::imagemagick vs imagemagick)
+        resolved_name = saved.get("name") or catalog_meta.get("name") or auto_name
+        if is_multi_child and not saved.get("name"):
+            if resolved_name.lower() in top_level_catalog_names or (
+                matched_cat_key and matched_cat_key in found_keys and matched_cat_key != entry_key
+            ):
+                resolved_name = f"{resolved_name} ({source_container})"
+        elif not is_multi_child:
+            top_level_catalog_names.add(resolved_name.lower())
 
         # Icon extraction
         icon_url = saved.get("icon_url")
@@ -485,17 +890,16 @@ def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dic
             extracted = extract_exe_icon(exe_path, app_id)
             if extracted:
                 icon_url = extracted
-        # Special case: check ArtCraft app PNG icons inside folder if exe icon failed
-        if not icon_url and entry.is_dir():
-            for cand in entry.glob("*.ico"):
-                icon_url = None
-                break
 
         # Gather local cached screenshots in static/screenshots/{app_id}_*
         local_shots: List[str] = []
         for sf in sorted(SCREENSHOTS_DIR.glob(f"{app_id}__*")):
             if sf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
                 local_shots.append(f"/static/screenshots/{sf.name}")
+        if migrated_from and saved.get("local_screenshots"):
+            for s in saved["local_screenshots"]:
+                if s not in local_shots:
+                    local_shots.append(s)
 
         # Merge screenshots: local cached/uploaded first, then saved remote, then catalog remote
         remote_shots = saved.get("remote_screenshots")
@@ -503,7 +907,12 @@ def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dic
             remote_shots = list(catalog_meta.get("screenshots", []))
 
         # Size & stats
-        if compute_sizes or "size_bytes" not in saved:
+        if is_multi_child:
+            member_paths: List[Path] = target["member_paths"]
+            size_bytes = sum(p.stat().st_size for p in member_paths if p.is_file())
+            file_count = len(member_paths)
+            mtime = max((p.stat().st_mtime for p in member_paths if p.is_file()), default=entry.stat().st_mtime)
+        elif compute_sizes or "size_bytes" not in saved or migrated_from:
             size_bytes, file_count, mtime = compute_size_and_stats(entry)
         else:
             size_bytes = saved.get("size_bytes", 0)
@@ -516,21 +925,34 @@ def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dic
 
         app_record = {
             "id": app_id,
-            "folder": folder_name,
+            "folder": entry_key,
             "path": str(entry),
-            "is_single_file": entry.is_file(),
+            "source_container": source_container,
+            "member_exes": target["member_exes"],
+            "is_cli_tool": bool(target["is_cli_tool"] or saved.get("is_cli_tool", False)),
+            "is_single_file": entry.is_file() or (is_multi_child and len(target["member_exes"]) == 1),
+            "identity_tokens": id_tokens,
             "exe_rel": exe_rel,
             "exe_path": str(exe_path) if exe_path else "",
-            "name": saved.get("name") or catalog_meta.get("name") or auto_name,
-            "subtitle": saved.get("subtitle") or catalog_meta.get("subtitle") or "便携免安装应用程序",
-            "category": saved.get("category") or catalog_meta.get("category") or "system",
-            "tags": saved.get("tags") if saved.get("tags") is not None else list(catalog_meta.get("tags", ["便携版"])),
+            "name": resolved_name,
+            "subtitle": saved.get("subtitle")
+            or catalog_meta.get("subtitle")
+            or (f"位于 {source_container}/ 的便携命令行工具" if is_multi_child else "便携免安装应用程序"),
+            "category": saved.get("category") or catalog_meta.get("category") or ("dev" if is_multi_child else "system"),
+            "tags": saved.get("tags")
+            if saved.get("tags") is not None
+            else list(catalog_meta.get("tags", ["CLI", source_container] if is_multi_child else ["便携版"])),
             "homepage": saved.get("homepage") if saved.get("homepage") is not None else catalog_meta.get("homepage", ""),
             "repo_url": saved.get("repo_url") if saved.get("repo_url") is not None else catalog_meta.get("repo_url", ""),
             "github_repo": saved.get("github_repo") if saved.get("github_repo") is not None else catalog_meta.get("github_repo", ""),
-            "update_source": saved.get("update_source") or catalog_meta.get("update_source", "github_release" if catalog_meta.get("github_repo") else "none"),
-            "update_url": saved.get("update_url") if saved.get("ai_imported") else (catalog_meta.get("update_url") or saved.get("update_url", "")),
-            "update_regex": saved.get("update_regex") if saved.get("ai_imported") else (catalog_meta.get("update_regex") or saved.get("update_regex", "")),
+            "update_source": saved.get("update_source")
+            or catalog_meta.get("update_source", "github_release" if catalog_meta.get("github_repo") else "none"),
+            "update_url": saved.get("update_url")
+            if saved.get("ai_imported")
+            else (catalog_meta.get("update_url") or saved.get("update_url", "")),
+            "update_regex": saved.get("update_regex")
+            if saved.get("ai_imported")
+            else (catalog_meta.get("update_regex") or saved.get("update_regex", "")),
             "ai_imported": bool(saved.get("ai_imported", False)),
             "license": saved.get("license") or catalog_meta.get("license", "Unknown"),
             "tech_stack": saved.get("tech_stack") or catalog_meta.get("tech_stack", "Windows Portable"),
@@ -554,21 +976,44 @@ def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dic
             "mtime": mtime,
             # Preserve latest update check fields
             "latest_version": saved.get("latest_version", ""),
-            "update_status": saved.get("update_status", "unchecked"),  # unchecked | up_to_date | update_available | ahead | unknown | error
+            "update_status": saved.get("update_status", "unchecked"),
             "release_url": saved.get("release_url", ""),
             "release_notes": saved.get("release_notes", ""),
             "release_date": saved.get("release_date", ""),
             "last_checked": saved.get("last_checked"),
             "check_error": saved.get("check_error", ""),
         }
-        existing_apps[folder_name] = app_record
+        existing_apps[entry_key] = app_record
 
-    # Remove entries whose folders were deleted on disk
-    for k in list(existing_apps.keys()):
-        if k not in found_keys:
-            del existing_apps[k]
+        if migrated_from:
+            migrated_list.append({"from": migrated_from, "to": entry_key, "name": resolved_name})
+        elif is_brand_new:
+            added_list.append({"folder": entry_key, "name": resolved_name})
+
+    # Clean up migrated old keys & retired monolithic multi-app container keys (e.g. legacy "bin")
+    for old_k in migrated_old_keys_used:
+        existing_apps.pop(old_k, None)
+    for c_key in retired_containers:
+        existing_apps.pop(c_key, None)
+
+    # In full scan mode, also prune entries whose folders/exes were deleted on disk
+    if not only_new:
+        for k in list(existing_apps.keys()):
+            if k not in found_keys:
+                removed_list.append(existing_apps[k].get("name", k))
+                del existing_apps[k]
 
     db["apps"] = existing_apps
     db["last_scan"] = time.time()
     save_db(db)
-    return db
+    return {
+        "db": db,
+        "added": added_list,
+        "migrated": migrated_list,
+        "removed": removed_list,
+    }
+
+
+def scan_all_apps(compute_sizes: bool = True, extract_icons: bool = True) -> Dict[str, Any]:
+    """Backwards-compatible full scan returning the updated db dict."""
+    return scan_apps(only_new=False, compute_sizes=compute_sizes, extract_icons=extract_icons)["db"]

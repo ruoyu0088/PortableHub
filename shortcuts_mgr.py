@@ -157,7 +157,7 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
             if not exe_str or not Path(exe_str).is_file():
                 skipped.append({"name": app.get("name", folder), "reason": "无可执行文件"})
                 continue
-            if not include_cli and folder in CLI_ONLY_FOLDERS:
+            if not include_cli and (folder in CLI_ONLY_FOLDERS or app.get("is_cli_tool") or app.get("source_container") == "bin"):
                 skipped.append({"name": app.get("name", folder), "reason": "纯命令行工具(已跳过)"})
                 continue
 

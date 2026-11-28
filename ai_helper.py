@@ -7,6 +7,7 @@ PortableHub - Web AI 大模型资料补全助手
 """
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -71,7 +72,29 @@ def collect_local_clues(app: Dict[str, Any]) -> Dict[str, Any]:
     top_dirs: List[str] = []
     doc_snippets: List[str] = []
 
-    if app_path.is_dir():
+    source_container = app.get("source_container", "")
+    member_exes = app.get("member_exes") or []
+
+    if source_container:
+        # For a single tool/suite inside bin/, focus strictly on its own executables & --help output!
+        top_files = list(member_exes) if member_exes else ([exe_path.name] if exe_path else [])
+        if exe_path and exe_path.is_file():
+            for flag in ("--help", "--version"):
+                try:
+                    r = subprocess.run(
+                        [str(exe_path), flag],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    out = (r.stdout + "\n" + r.stderr).strip()
+                    if out:
+                        doc_snippets.append(f"[{exe_path.name} {flag}]\n{out[:900]}")
+                        break
+                except Exception:
+                    continue
+    elif app_path.is_dir():
         try:
             for item in sorted(app_path.iterdir(), key=lambda p: p.name.lower()):
                 if item.is_dir():
