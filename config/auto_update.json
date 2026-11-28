@@ -78,6 +78,16 @@
       "install_mode": "zip_extract_files",
       "extract_files": ["pandoc.exe"],
       "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 pandoc.exe。"
+    },
+    "clink": {
+      "match_tokens": ["exe:clink", "pe:clink", "dir:clink"],
+      "source_type": "github_asset",
+      "github_repo": "chrisant996/clink",
+      "asset_regex": "^clink\\.[\\d.]+(?:\\.[0-9a-f]+)?\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["themes", "clink_settings", "clink_history", ".inputrc", "profile"],
+      "notes": "从 GitHub Releases 下载最新便携版 clink.*.zip 解压替换，自动保留 themes 主题与历史配置（更新后新开 CMD 窗口生效）。"
     }
   }
 }
