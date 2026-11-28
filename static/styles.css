@@ -882,6 +882,43 @@ html, body {
   color: var(--text-muted);
 }
 
+/* Path Line on Card */
+.card-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  margin-bottom: 9px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--glass-border);
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  min-width: 0;
+  cursor: copy;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.card-path svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--accent-1);
+  opacity: 0.8;
+}
+
+.card-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-path:hover {
+  border-color: var(--accent-1);
+  color: var(--text-primary);
+}
+
 /* Summary & Tags */
 .card-summary {
   font-size: 0.83rem;
@@ -976,6 +1013,11 @@ html, body {
   flex-shrink: 0;
 }
 .apps-grid.list-mode .card-titles { padding-top: 0; }
+.apps-grid.list-mode .card-path {
+  margin-bottom: 0;
+  max-width: 280px;
+  flex-shrink: 0;
+}
 .apps-grid.list-mode .card-summary {
   -webkit-line-clamp: 2;
   margin-bottom: 0;

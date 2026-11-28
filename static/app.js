@@ -134,6 +134,7 @@ function matchesSearchQuery(a, q) {
   const hay = [
     a.name,
     a.folder,
+    a.path,
     a.exe_rel,
     a.source_container,
     ...(a.member_exes || []),
@@ -293,6 +294,8 @@ function renderApps() {
         .join("");
 
       const encFolder = esc(app.folder);
+      const displayPath = app.source_container && app.exe_path ? app.exe_path : app.path || app.folder;
+      const encPath = esc(displayPath);
 
       return `
         <article class="app-card" data-folder="${encFolder}" onmousemove="cardSpotlight(event, this)" onclick="openDetail('${encFolder}')">
@@ -319,6 +322,11 @@ function renderApps() {
                 <div class="card-name" title="${esc(app.name)}">${esc(app.name)}</div>
                 <div class="card-subtitle" title="${esc(app.subtitle)}">${esc(app.subtitle)}</div>
               </div>
+            </div>
+
+            <div class="card-path" title="${encPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encPath}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>${encPath}</span>
             </div>
 
             <div class="version-row">${versionBadgesHtml(app)}</div>
@@ -366,6 +374,17 @@ function cardSpotlight(e, el) {
   const rect = el.getBoundingClientRect();
   el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
   el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+}
+
+async function copyAppPath(e, pathStr) {
+  e.stopPropagation();
+  if (!pathStr) return;
+  try {
+    await navigator.clipboard.writeText(pathStr);
+    showToast(`已复制路径：${pathStr}`, "success");
+  } catch {
+    showToast(pathStr);
+  }
 }
 
 // ---------- Filter / View Controls ----------
