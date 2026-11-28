@@ -99,6 +99,86 @@
       "strip_top_dir": "auto",
       "preserve": ["settings", "cudatext_error.log"],
       "notes": "从 SourceForge 官方源下载最新 Windows amd64 便携 ZIP，采用增量覆盖模式 (zip_overlay) 更新主程序与内置 API，完整保留 settings 本地配置、py/ 中已安装的全部第三方插件以及 data/ 自定义主题词法库。"
+    },
+    "solidcraft": {
+      "match_tokens": ["exe:solidcraft", "pe:solidcraft", "dir:solidcraft"],
+      "source_type": "github_asset",
+      "github_repo": "tangency-labs/solidcraft",
+      "asset_regex": "^solidcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 solidcraft-*-windows-x64-portable.zip 解压替换，自动保留本地数据目录与 portable.txt。"
+    },
+    "cadcraft": {
+      "match_tokens": ["exe:cadcraft", "pe:cadcraft", "dir:cadcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/cadcraft",
+      "asset_regex": "^cadcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 cadcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+    },
+    "deckcraft": {
+      "match_tokens": ["exe:deckcraft", "pe:deckcraft", "dir:deckcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/deckcraft",
+      "asset_regex": "^deckcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 deckcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+    },
+    "gridcraft": {
+      "match_tokens": ["exe:gridcraft", "pe:gridcraft", "dir:gridcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/gridcraft",
+      "asset_regex": "^gridcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 gridcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+    },
+    "lightcraft": {
+      "match_tokens": ["exe:lightcraft", "pe:lightcraft", "dir:lightcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/lightcraft",
+      "asset_regex": "^lightcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 lightcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+    },
+    "photocraft": {
+      "match_tokens": ["exe:photocraft", "pe:photocraft", "dir:photocraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/photocraft",
+      "asset_regex": "^photocraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["PhotoCraftData", "*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 photocraft-*-windows-x64-portable.zip 解压替换，自动保留 PhotoCraftData 与 portable.txt。"
+    },
+    "vectorcraft": {
+      "match_tokens": ["exe:vectorcraft", "pe:vectorcraft", "dir:vectorcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/vectorcraft",
+      "asset_regex": "^vectorcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["VectorCraftData", "*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 vectorcraft-*-windows-x64-portable.zip 解压替换，自动保留 VectorCraftData 与 portable.txt。"
+    },
+    "wordcraft": {
+      "match_tokens": ["exe:wordcraft", "pe:wordcraft", "dir:wordcraft"],
+      "source_type": "github_asset",
+      "github_repo": "storytold/wordcraft",
+      "asset_regex": "^wordcraft-[\\d.]+-windows-x64-portable\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["*Data", "portable.txt"],
+      "notes": "从 GitHub Releases 下载最新 wordcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
     }
   }
 }
