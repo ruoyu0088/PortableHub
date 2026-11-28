@@ -88,6 +88,17 @@
       "strip_top_dir": "auto",
       "preserve": ["themes", "clink_settings", "clink_history", ".inputrc", "profile"],
       "notes": "从 GitHub Releases 下载最新便携版 clink.*.zip 解压替换，自动保留 themes 主题与历史配置（更新后新开 CMD 窗口生效）。"
+    },
+    "cudatext": {
+      "match_tokens": ["exe:cudatext", "pe:cudatext", "dir:cudatext"],
+      "source_type": "rss_regex",
+      "feed_url": "https://sourceforge.net/projects/cudatext/rss?path=/release",
+      "url_regex": "https://sourceforge\\.net/projects/cudatext/files/release/[\\d.]+/cudatext-windows-amd64-[\\d.]+\\.zip/download",
+      "version_regex": "cudatext-windows-amd64-([\\d.]+)\\.zip",
+      "install_mode": "zip_overlay",
+      "strip_top_dir": "auto",
+      "preserve": ["settings", "cudatext_error.log"],
+      "notes": "从 SourceForge 官方源下载最新 Windows amd64 便携 ZIP，采用增量覆盖模式 (zip_overlay) 更新主程序与内置 API，完整保留 settings 本地配置、py/ 中已安装的全部第三方插件以及 data/ 自定义主题词法库。"
     }
   }
 }

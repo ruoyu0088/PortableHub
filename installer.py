@@ -24,6 +24,7 @@ import psutil
 
 from catalog_data import get_auto_update_recipes
 from scanner import DATA_DIR, format_size
+from updater import parse_version_tuple
 
 DOWNLOADS_ROOT = DATA_DIR / "downloads"
 USER_AGENT = "PortableHub/1.0 (+https://localhost; Windows Portable Auto-Updater)"
@@ -184,6 +185,37 @@ async def resolve_download_info(
             token=token,
         )
 
+    if stype == "rss_regex":
+        feed_url = recipe["feed_url"]
+        r = await client.get(feed_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        if r.status_code != 200:
+            raise RuntimeError(f"订阅源返回 HTTP {r.status_code}")
+        url_pat = re.compile(recipe["url_regex"], re.I)
+        matches = []
+        seen = set()
+        for m in url_pat.finditer(r.text):
+            u = m.group(1) if m.groups() else m.group(0)
+            if u not in seen:
+                seen.add(u)
+                ver_m = re.search(recipe.get("version_regex", r"(\d+\.\d+(?:\.\d+)+)"), u)
+                ver_str = ver_m.group(1) if ver_m else ""
+                matches.append((u, ver_str))
+        if not matches:
+            raise RuntimeError(f"在订阅源中未匹配到下载链接正则 `{recipe['url_regex']}`")
+        # Pick highest semantic version if version numbers found, else first entry
+        best_url, best_ver = max(matches, key=lambda x: parse_version_tuple(x[1])) if any(m[1] for m in matches) else matches[0]
+        raw_path = urlparse(best_url).path.rstrip("/")
+        if raw_path.lower().endswith("/download"):
+            raw_path = raw_path[:-9]
+        fname = unquote(Path(raw_path).name) or "update.zip"
+        return {
+            "download_url": best_url,
+            "filename": fname,
+            "version": best_ver,
+            "expected_sha256": "",
+            "expected_size": 0,
+        }
+
     if stype == "direct_url":
         url = recipe["download_url"]
         fname = recipe.get("filename") or unquote(Path(urlparse(url).path).name) or "update.zip"
@@ -320,6 +352,83 @@ def _apply_zip_replace(
             except OSError:
                 pass
         raise RuntimeError(f"替换文件时发生错误（已自动回滚到原版本）: {exc}") from exc
+
+
+def _apply_zip_overlay(
+    zip_path: Path,
+    target_dir: Path,
+    work_dir: Path,
+    preserve: List[str],
+    strip_top_dir: Any = "auto",
+) -> int:
+    """
+    Additive overlay-merge ZIP update (ideal for apps like CudaText / DoubleCmd where user
+    plugins and configs live inside subdirectories alongside built-in files):
+    - Never deletes existing user plugins/themes/extra files in target_dir.
+    - Completely skips anything matching `preserve` (e.g. `settings`, `*.log`).
+    - Backs up every overwritten file and automatically rolls back on any error.
+    """
+    staged_dir = work_dir / "staged"
+    backup_dir = work_dir / "backup"
+    for d in (staged_dir, backup_dir):
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+
+    _safe_extract_zip(zip_path, staged_dir)
+
+    source_root = staged_dir
+    top_items = list(staged_dir.iterdir())
+    if (strip_top_dir is True or strip_top_dir == "auto") and len(top_items) == 1 and top_items[0].is_dir():
+        source_root = top_items[0]
+
+    staged_files = [p for p in source_root.rglob("*") if p.is_file()]
+    if not staged_files:
+        raise RuntimeError("解压后的更新包中没有文件，已中止更新")
+
+    backed_up: List[Tuple[Path, Path]] = []
+    created_new: List[Path] = []
+    updated_count = 0
+
+    try:
+        for src_file in staged_files:
+            rel = src_file.relative_to(source_root)
+            rel_posix = rel.as_posix()
+            # Check top-level component or full relative path against preserve patterns
+            if _is_preserved(rel.parts[0], preserve) or _is_preserved(rel_posix, preserve):
+                continue
+
+            dst_file = target_dir / rel
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            if dst_file.exists():
+                bak_file = backup_dir / rel
+                bak_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dst_file), str(bak_file))
+                backed_up.append((bak_file, dst_file))
+            else:
+                created_new.append(dst_file)
+
+            shutil.move(str(src_file), str(dst_file))
+            updated_count += 1
+
+        return updated_count
+    except Exception as exc:
+        # Roll back newly created files and restore overwritten files
+        for nf in created_new:
+            try:
+                if nf.exists():
+                    nf.unlink()
+            except OSError:
+                pass
+        for bak_f, orig_f in reversed(backed_up):
+            try:
+                if orig_f.exists():
+                    orig_f.unlink()
+                if bak_f.exists():
+                    shutil.move(str(bak_f), str(orig_f))
+            except OSError:
+                pass
+        raise RuntimeError(f"覆盖更新文件失败（已自动回滚）: {exc}") from exc
 
 
 def _apply_single_exe_replace(
@@ -511,6 +620,16 @@ async def run_auto_update(
                 recipe.get("strip_top_dir", "auto"),
             )
             summary = f"已安全替换 {count} 个顶层项目" + (f"（已保护: {', '.join(preserve)}）" if preserve else "")
+        elif mode == "zip_overlay":
+            count = await asyncio.to_thread(
+                _apply_zip_overlay,
+                dl_file,
+                target_dir,
+                work_dir,
+                preserve,
+                recipe.get("strip_top_dir", "auto"),
+            )
+            summary = f"已安全覆盖更新 {count} 个程序文件（所有本地插件与配置完好保留）"
         elif mode == "single_exe_replace":
             cur_exe = Path(app["exe_path"]) if app.get("exe_path") else None
             new_exe = await asyncio.to_thread(_apply_single_exe_replace, dl_file, target_dir, work_dir, recipe, cur_exe)
