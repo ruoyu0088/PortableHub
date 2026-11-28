@@ -44,6 +44,7 @@ from screenshots import fetch_screenshots_for_app
 from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
 from updater import USER_AGENT as UPD_UA
 from updater import check_single_app_update, compare_versions
+from virustotal import check_file_virustotal, upload_file_virustotal
 
 HOST = os.environ.get("PORTABLEHUB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORTABLEHUB_PORT", "18765"))
@@ -130,6 +131,7 @@ class AppUpdatePayload(BaseModel):
 
 class SettingsPayload(BaseModel):
     github_token: Optional[str] = None
+    virustotal_api_key: Optional[str] = None
     theme: Optional[str] = None
 
 
@@ -240,6 +242,7 @@ async def get_apps():
     safe_settings = {
         "theme": settings.get("theme", "cyber"),
         "has_github_token": bool(settings.get("github_token")),
+        "has_vt_api_key": bool(settings.get("virustotal_api_key")),
     }
     return {
         "categories": get_categories(),
@@ -828,6 +831,59 @@ async def api_open_shortcuts_dir():
         raise HTTPException(status_code=500, detail=f"打开目录失败: {e}")
 
 
+@app.post("/api/apps/{folder}/vt-scan")
+async def vt_scan_app(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    exe_str = item.get("exe_path") or ""
+    if not exe_str or not Path(exe_str).is_file():
+        raise HTTPException(status_code=400, detail="该应用没有可查杀的主程序文件")
+
+    api_key = db.get("settings", {}).get("virustotal_api_key", "")
+    report = await check_file_virustotal(Path(exe_str), api_key=api_key)
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        if folder in db.get("apps", {}):
+            db["apps"][folder]["vt_report"] = report
+            save_db(db)
+            updated_app = db["apps"][folder]
+        else:
+            updated_app = {**item, "vt_report": report}
+        return {"ok": True, "report": report, "app": _enrich_app(updated_app)}
+
+
+@app.post("/api/apps/{folder}/vt-upload")
+async def vt_upload_app(folder: str):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    exe_str = item.get("exe_path") or ""
+    if not exe_str or not Path(exe_str).is_file():
+        raise HTTPException(status_code=400, detail="该应用没有可上传的主程序文件")
+
+    api_key = db.get("settings", {}).get("virustotal_api_key", "")
+    try:
+        report = await upload_file_virustotal(Path(exe_str), api_key=api_key)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        if folder in db.get("apps", {}):
+            db["apps"][folder]["vt_report"] = report
+            save_db(db)
+            updated_app = db["apps"][folder]
+        else:
+            updated_app = {**item, "vt_report": report}
+        return {"ok": True, "report": report, "app": _enrich_app(updated_app)}
+
+
 @app.put("/api/settings")
 async def update_settings(payload: SettingsPayload):
     async with _DB_LOCK:
@@ -835,6 +891,8 @@ async def update_settings(payload: SettingsPayload):
         settings = db.setdefault("settings", {})
         if payload.github_token is not None:
             settings["github_token"] = payload.github_token.strip()
+        if payload.virustotal_api_key is not None:
+            settings["virustotal_api_key"] = payload.virustotal_api_key.strip()
         if payload.theme is not None:
             settings["theme"] = payload.theme
         save_db(db)
@@ -843,6 +901,7 @@ async def update_settings(payload: SettingsPayload):
             "settings": {
                 "theme": settings.get("theme", "cyber"),
                 "has_github_token": bool(settings.get("github_token")),
+                "has_vt_api_key": bool(settings.get("virustotal_api_key")),
             },
         }
 

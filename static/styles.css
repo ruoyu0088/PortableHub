@@ -876,6 +876,63 @@ html, body {
   color: #fbbf24;
 }
 
+.ver-pill.vt-clean {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}
+
+.ver-pill.vt-warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.ver-pill.vt-danger {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(244, 63, 94, 0.65);
+  color: #fb7185;
+  font-weight: 800;
+}
+
+.vt-hash {
+  cursor: copy;
+  color: var(--accent-1) !important;
+}
+.vt-hash:hover { text-decoration: underline; }
+
+.vt-flagged-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vt-flag-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.76rem;
+  font-family: Consolas, monospace;
+}
+.vt-eng { color: var(--text-primary); font-weight: 600; }
+.vt-res.bad { color: #fb7185; }
+.vt-res.warn { color: #fbbf24; }
+
+.vt-msg {
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
 .size-chip {
   margin-left: auto;
   font-size: 0.72rem;

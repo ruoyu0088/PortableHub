@@ -995,6 +995,7 @@ def scan_apps(
             "release_date": saved.get("release_date", ""),
             "last_checked": saved.get("last_checked"),
             "check_error": saved.get("check_error", ""),
+            "vt_report": saved.get("vt_report"),
         }
         existing_apps[entry_key] = app_record
 

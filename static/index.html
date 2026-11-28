@@ -151,6 +151,8 @@
           <option value="up_to_date">✅ 已是最新</option>
           <option value="favorite">⭐ 我的收藏</option>
           <option value="unchecked">⏳ 未检查更新</option>
+          <option value="vt_clean">🛡 安全查杀通过</option>
+          <option value="vt_alert">☣ 存在安全告警</option>
         </select>
 
         <select id="sortSelect" class="cyber-select" onchange="onFilterChange()">
@@ -361,6 +363,11 @@
           <label>GitHub Personal Access Token（可选）</label>
           <input type="password" id="settingsGithubToken" placeholder="ghp_... (不填也可通过 Atom 引擎无限制检查更新)" />
           <div class="form-hint" id="tokenStatusHint">配置 Token 可提升 GitHub API 额度至 5000 次/小时并获取更完整的 Release Notes。</div>
+        </div>
+        <div class="form-group" style="margin-top: 18px;">
+          <label>VirusTotal API Key（免费申请，用于站内 70+ 杀毒引擎查杀）</label>
+          <input type="password" id="settingsVtKey" placeholder="粘贴你的 VirusTotal API Key（留空则仅计算 SHA-256 并跳转官网）" />
+          <div class="form-hint" id="vtKeyStatusHint">可在 <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener" style="color:var(--accent-1)">virustotal.com/gui/my-apikey</a> 免费注册获取（每分钟 4 次、每日 500 次查询）。</div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" onclick="closeModal('settingsModal')">关闭</button>

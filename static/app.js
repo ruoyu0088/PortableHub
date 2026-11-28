@@ -182,6 +182,8 @@ function getFilteredApps() {
     if (STATE.status === "update_available" && a.update_status !== "update_available") return false;
     if (STATE.status === "up_to_date" && a.update_status !== "up_to_date") return false;
     if (STATE.status === "unchecked" && a.update_status !== "unchecked") return false;
+    if (STATE.status === "vt_clean" && a.vt_report?.status !== "clean") return false;
+    if (STATE.status === "vt_alert" && !["warning", "malicious"].includes(a.vt_report?.status)) return false;
     return matchesSearchQuery(a, q);
   });
 
@@ -205,6 +207,22 @@ function getFilteredApps() {
   };
 }
 
+function vtBadgeHtml(app) {
+  const vt = app.vt_report;
+  if (!vt || !vt.status) return "";
+  if (vt.status === "clean") {
+    return `<span class="ver-pill vt-clean" title="VirusTotal 查杀通过：0/${vt.total_engines} 报毒">🛡 0/${vt.total_engines}</span>`;
+  }
+  if (vt.status === "warning") {
+    const det = (vt.malicious || 0) + (vt.suspicious || 0);
+    return `<span class="ver-pill vt-warn" title="VirusTotal 轻度告警：${det}/${vt.total_engines}（可能是误报，点开详情核实）">⚠ ${det}/${vt.total_engines}</span>`;
+  }
+  if (vt.status === "malicious") {
+    return `<span class="ver-pill vt-danger" title="VirusTotal 高危警告：${vt.malicious}/${vt.total_engines} 引擎报毒！">☣ ${vt.malicious}/${vt.total_engines}</span>`;
+  }
+  return "";
+}
+
 function versionBadgesHtml(app) {
   const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
   let statusPill = "";
@@ -222,6 +240,7 @@ function versionBadgesHtml(app) {
   return `
     <span class="ver-pill" title="本地探测版本">${local}</span>
     ${statusPill}
+    ${vtBadgeHtml(app)}
     <span class="size-chip">${esc(app.size_human || "")}</span>
   `;
 }
@@ -364,6 +383,13 @@ function renderApps() {
               <button class="mini-icon-btn" title="检查最新版本（同时刷新本地版本）" onclick="checkSingleUpdate('${encFolder}', this)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               </button>
+              ${
+                hasExe
+                  ? `<button class="mini-icon-btn" title="VirusTotal 病毒安全检查" onclick="runVtScan('${encFolder}', this)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    </button>`
+                  : ""
+              }
               ${
                 app.auto_update_supported && app.update_status === "update_available"
                   ? `<button class="mini-icon-btn auto-upd-btn" title="一键自动下载并更新到最新版" onclick="triggerAutoUpdate('${encFolder}')">
@@ -726,6 +752,83 @@ function closeDetailModal() {
   document.getElementById("detailModal").classList.add("hidden");
 }
 
+function buildVtPanelHtml(app, encFolder) {
+  const vt = app.vt_report;
+  const hasExe = Boolean(app.exe_path);
+  let verdictHtml = `<span class="ver-pill">尚未查杀</span>`;
+  let bodyHtml = `<div class="form-hint">点击下方按钮计算主程序 SHA-256 哈希并查询 VirusTotal 70+ 杀毒引擎检出报告。</div>`;
+
+  if (vt) {
+    if (vt.status === "clean") {
+      verdictHtml = `<span class="ver-pill vt-clean">🛡 安全无毒 (0 / ${vt.total_engines})</span>`;
+    } else if (vt.status === "warning") {
+      const det = (vt.malicious || 0) + (vt.suspicious || 0);
+      verdictHtml = `<span class="ver-pill vt-warn">⚠ 轻度告警 (${det} / ${vt.total_engines})</span>`;
+    } else if (vt.status === "malicious") {
+      verdictHtml = `<span class="ver-pill vt-danger">☣ 高危警告 (${vt.malicious} / ${vt.total_engines})</span>`;
+    } else if (vt.status === "not_found") {
+      verdictHtml = `<span class="ver-pill err">未收录该哈希</span>`;
+    } else if (vt.status === "queued") {
+      verdictHtml = `<span class="ver-pill ahead">⏳ 云端扫描排队中</span>`;
+    } else if (vt.status === "no_api_key") {
+      verdictHtml = `<span class="ver-pill ahead">已计算 SHA-256（未填 API Key）</span>`;
+    } else {
+      verdictHtml = `<span class="ver-pill err">查询异常</span>`;
+    }
+
+    const flaggedRows = (vt.flagged_engines || [])
+      .map(
+        (f) =>
+          `<div class="vt-flag-row"><span class="vt-eng">${esc(f.engine)}</span><span class="vt-res ${f.category === "malicious" ? "bad" : "warn"}">${esc(f.result)}</span></div>`
+      )
+      .join("");
+
+    bodyHtml = `
+      <div class="meta-table">
+        <div class="meta-row"><span class="meta-key">安全结论</span><span class="meta-val">${verdictHtml}</span></div>
+        ${
+          vt.sha256
+            ? `<div class="meta-row"><span class="meta-key">SHA-256</span><span class="meta-val vt-hash" title="点击复制 SHA-256" onclick="copyAppPath(event, '${esc(vt.sha256)}')">${esc(vt.sha256.slice(0, 20))}...${esc(vt.sha256.slice(-12))}</span></div>`
+            : ""
+        }
+        ${
+          vt.total_engines
+            ? `<div class="meta-row"><span class="meta-key">引擎统计</span><span class="meta-val">恶意 ${vt.malicious} · 可疑 ${vt.suspicious} · 安全 ${vt.clean_count} / 共 ${vt.total_engines}</span></div>`
+            : ""
+        }
+        ${vt.signer ? `<div class="meta-row"><span class="meta-key">数字签名</span><span class="meta-val">${esc(vt.signer)}</span></div>` : ""}
+        ${vt.analysis_date ? `<div class="meta-row"><span class="meta-key">VT 扫描时间</span><span class="meta-val">${esc(vt.analysis_date)}</span></div>` : ""}
+      </div>
+      ${flaggedRows ? `<div class="vt-flagged-box">${flaggedRows}</div>` : ""}
+      ${vt.message ? `<div class="vt-msg">${esc(vt.message)}</div>` : ""}
+    `;
+  }
+
+  return `
+    <div class="detail-panel">
+      <div class="panel-heading">🛡 VirusTotal 病毒安全查杀</div>
+      ${bodyHtml}
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        ${
+          hasExe
+            ? `<button class="btn btn-secondary btn-sm" onclick="runVtScan('${encFolder}', this)">🛡 VirusTotal 查杀</button>`
+            : `<span class="form-hint">无可执行程序</span>`
+        }
+        ${
+          vt?.vt_url
+            ? `<a class="btn btn-ghost btn-sm" href="${esc(vt.vt_url)}" target="_blank" rel="noopener">查看官方完整报告 ↗</a>`
+            : ""
+        }
+        ${
+          vt?.status === "not_found" && STATE.settings.has_vt_api_key && hasExe
+            ? `<button class="btn btn-ghost btn-sm" onclick="runVtUpload('${encFolder}', this)">⬆ 上传文件扫描 (≤32MB)</button>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
+}
+
 function renderDetailModal(app) {
   const cat = CAT_MAP[app.category] || { name: app.category, color: "#00f0ff" };
   const shots = getAllScreenshots(app);
@@ -912,6 +1015,7 @@ function renderDetailModal(app) {
 
         <div>
           ${releaseHtml}
+          ${buildVtPanelHtml(app, encFolder)}
           <div class="detail-panel">
             <div class="panel-heading">⚙ 技术档案与本地信息</div>
             <div class="meta-table">
@@ -1303,6 +1407,67 @@ function cycleTheme() {
   showToast(`已切换主题：${names[next]}`);
 }
 
+async function runVtScan(folder, btnEl = null) {
+  if (btnEl) {
+    btnEl.classList.add("spin");
+    btnEl.disabled = true;
+  }
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-scan`, { method: "POST" });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    renderApps();
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+
+    const r = res.report || {};
+    if (r.status === "clean") {
+      showToast(`${res.app.name} VirusTotal 查杀安全（0 / ${r.total_engines} 报毒）`, "success");
+    } else if (r.status === "warning") {
+      showToast(`${res.app.name} 存在 ${(r.malicious || 0) + (r.suspicious || 0)}/${r.total_engines} 项轻度告警，请打开详情查看`, "error");
+    } else if (r.status === "malicious") {
+      showToast(`警告：${res.app.name} 被 ${r.malicious}/${r.total_engines} 个引擎报毒！`, "error");
+    } else if (r.status === "no_api_key") {
+      showToast("已计算 SHA-256！点开详情可直接跳转 VirusTotal 官网，或在设置中填入免费 API Key", "info");
+      if (STATE.activeDetailFolder !== folder) openDetail(folder);
+    } else if (r.status === "not_found") {
+      showToast("VirusTotal 尚未收录该文件哈希，可在详情页点击上传扫描", "info");
+      if (STATE.activeDetailFolder !== folder) openDetail(folder);
+    } else {
+      showToast(r.message || "VirusTotal 查询完成", r.status === "error" || r.status === "rate_limited" ? "error" : "info");
+    }
+  } catch (e) {
+    showToast(`VirusTotal 查杀失败: ${e.message}`, "error");
+  } finally {
+    if (btnEl) {
+      btnEl.classList.remove("spin");
+      btnEl.disabled = false;
+    }
+  }
+}
+
+async function runVtUpload(folder, btnEl = null) {
+  const ok = confirm("将把该主程序文件上传至 VirusTotal 云端进行多引擎公开扫描（文件需 ≤32MB），确认继续？");
+  if (!ok) return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "上传中...";
+  }
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-upload`, { method: "POST" });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+    showToast("已上传至 VirusTotal 云端扫描队列，稍候再点查杀查看结果！", "success");
+  } catch (e) {
+    showToast(`上传失败: ${e.message}`, "error");
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = "⬆ 上传文件扫描 (≤32MB)";
+    }
+  }
+}
+
 function openSettingsModal() {
   const cur = document.documentElement.getAttribute("data-theme") || "cyber";
   document.querySelectorAll(".theme-chip").forEach((el) => {
@@ -1312,15 +1477,21 @@ function openSettingsModal() {
   document.getElementById("tokenStatusHint").textContent = STATE.settings.has_github_token
     ? "✅ 当前已保存 GitHub Token（留空保持不变，输入新值覆盖）"
     : "配置 Token 可提升 GitHub API 额度至 5000 次/小时；不填也可通过内置 Atom 引擎无限制检查更新。";
+  document.getElementById("settingsVtKey").value = "";
+  document.getElementById("vtKeyStatusHint").innerHTML = STATE.settings.has_vt_api_key
+    ? "✅ 当前已保存 VirusTotal API Key（留空保持不变，输入新值覆盖）"
+    : '可在 <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener" style="color:var(--accent-1)">virustotal.com/gui/my-apikey</a> 免费申请（4次/分钟）；不填也可一键算哈希跳官网查看。';
   document.getElementById("settingsModal").classList.remove("hidden");
 }
 
 async function saveSettings(e) {
   e.preventDefault();
   const token = document.getElementById("settingsGithubToken").value.trim();
+  const vtKey = document.getElementById("settingsVtKey").value.trim();
   const theme = document.documentElement.getAttribute("data-theme") || "cyber";
   const payload = { theme };
   if (token) payload.github_token = token;
+  if (vtKey) payload.virustotal_api_key = vtKey;
   try {
     const res = await api("/api/settings", {
       method: "PUT",
