@@ -211,14 +211,19 @@ function vtBadgeHtml(app) {
   const vt = app.vt_report;
   if (!vt || !vt.status) return "";
   if (vt.status === "clean") {
-    return `<span class="ver-pill vt-clean" title="VirusTotal 查杀通过：0/${vt.total_engines} 报毒">🛡 0/${vt.total_engines}</span>`;
+    if (vt.total_engines > 0) {
+      return `<span class="ver-pill vt-clean" title="VirusTotal 查杀通过：0/${vt.total_engines} 报毒">🛡 0/${vt.total_engines}</span>`;
+    }
+    const sigTag = vt.sig_status === "Valid" ? "·已签名" : "";
+    return `<span class="ver-pill vt-clean" title="Windows Defender 安全通过${sigTag}">🛡 安全${sigTag}</span>`;
   }
   if (vt.status === "warning") {
     const det = (vt.malicious || 0) + (vt.suspicious || 0);
-    return `<span class="ver-pill vt-warn" title="VirusTotal 轻度告警：${det}/${vt.total_engines}（可能是误报，点开详情核实）">⚠ ${det}/${vt.total_engines}</span>`;
+    return `<span class="ver-pill vt-warn" title="轻度告警：${det}/${vt.total_engines}（可能是误报，点开详情核实）">⚠ ${det}/${vt.total_engines}</span>`;
   }
   if (vt.status === "malicious") {
-    return `<span class="ver-pill vt-danger" title="VirusTotal 高危警告：${vt.malicious}/${vt.total_engines} 引擎报毒！">☣ ${vt.malicious}/${vt.total_engines}</span>`;
+    const lbl = vt.total_engines > 0 ? `${vt.malicious}/${vt.total_engines}` : "发现威胁";
+    return `<span class="ver-pill vt-danger" title="高危警告：检测到安全威胁！">☣ ${lbl}</span>`;
   }
   return "";
 }
@@ -385,7 +390,7 @@ function renderApps() {
               </button>
               ${
                 hasExe
-                  ? `<button class="mini-icon-btn" title="VirusTotal 病毒安全检查" onclick="runVtScan('${encFolder}', this)">
+                  ? `<button class="mini-icon-btn" title="安全体检（Windows Defender + 数字签名 + VirusTotal 哈希直查）" onclick="runVtScan('${encFolder}', this, 'local')">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </button>`
                   : ""
@@ -755,25 +760,25 @@ function closeDetailModal() {
 function buildVtPanelHtml(app, encFolder) {
   const vt = app.vt_report;
   const hasExe = Boolean(app.exe_path);
-  let verdictHtml = `<span class="ver-pill">尚未查杀</span>`;
-  let bodyHtml = `<div class="form-hint">点击下方按钮计算主程序 SHA-256 哈希并查询 VirusTotal 70+ 杀毒引擎检出报告。</div>`;
+  let verdictHtml = `<span class="ver-pill">尚未体检</span>`;
+  let bodyHtml = `<div class="form-hint">免费无限制：一键调用本机 <strong>Windows Defender + 数字签名校验</strong>，并自动计算 SHA-256 免 API 额度直开 VirusTotal 官方完整报告。</div>`;
 
   if (vt) {
     if (vt.status === "clean") {
-      verdictHtml = `<span class="ver-pill vt-clean">🛡 安全无毒 (0 / ${vt.total_engines})</span>`;
+      verdictHtml =
+        vt.total_engines > 0
+          ? `<span class="ver-pill vt-clean">🛡 安全无毒 (0 / ${vt.total_engines})</span>`
+          : `<span class="ver-pill vt-clean">🛡 Defender 安全通过</span>`;
     } else if (vt.status === "warning") {
       const det = (vt.malicious || 0) + (vt.suspicious || 0);
       verdictHtml = `<span class="ver-pill vt-warn">⚠ 轻度告警 (${det} / ${vt.total_engines})</span>`;
     } else if (vt.status === "malicious") {
-      verdictHtml = `<span class="ver-pill vt-danger">☣ 高危警告 (${vt.malicious} / ${vt.total_engines})</span>`;
-    } else if (vt.status === "not_found") {
-      verdictHtml = `<span class="ver-pill err">未收录该哈希</span>`;
+      const lbl = vt.total_engines > 0 ? `${vt.malicious} / ${vt.total_engines}` : "发现威胁";
+      verdictHtml = `<span class="ver-pill vt-danger">☣ 高危警告 (${lbl})</span>`;
     } else if (vt.status === "queued") {
       verdictHtml = `<span class="ver-pill ahead">⏳ 云端扫描排队中</span>`;
-    } else if (vt.status === "no_api_key") {
-      verdictHtml = `<span class="ver-pill ahead">已计算 SHA-256（未填 API Key）</span>`;
     } else {
-      verdictHtml = `<span class="ver-pill err">查询异常</span>`;
+      verdictHtml = `<span class="ver-pill ahead">已计算 SHA-256</span>`;
     }
 
     const flaggedRows = (vt.flagged_engines || [])
@@ -783,21 +788,38 @@ function buildVtPanelHtml(app, encFolder) {
       )
       .join("");
 
+    const defText =
+      vt.defender_status === "clean"
+        ? "✅ 未发现威胁"
+        : vt.defender_status === "threat"
+        ? "☣ 发现威胁"
+        : vt.defender_output || "--";
+
+    const sigText =
+      vt.sig_status === "Valid"
+        ? `✅ 有效签名 (${vt.signer || "已验证"})`
+        : vt.sig_status === "HashMismatch"
+        ? "☣ 签名被篡改"
+        : vt.sig_status === "NotSigned"
+        ? "无数字签名"
+        : vt.signer || "--";
+
     bodyHtml = `
       <div class="meta-table">
-        <div class="meta-row"><span class="meta-key">安全结论</span><span class="meta-val">${verdictHtml}</span></div>
+        <div class="meta-row"><span class="meta-key">综合结论</span><span class="meta-val">${verdictHtml}</span></div>
+        ${vt.defender_status ? `<div class="meta-row"><span class="meta-key">Windows Defender</span><span class="meta-val">${esc(defText)}</span></div>` : ""}
+        ${vt.sig_status || vt.signer ? `<div class="meta-row"><span class="meta-key">数字签名</span><span class="meta-val">${esc(sigText)}</span></div>` : ""}
         ${
           vt.sha256
-            ? `<div class="meta-row"><span class="meta-key">SHA-256</span><span class="meta-val vt-hash" title="点击复制 SHA-256" onclick="copyAppPath(event, '${esc(vt.sha256)}')">${esc(vt.sha256.slice(0, 20))}...${esc(vt.sha256.slice(-12))}</span></div>`
+            ? `<div class="meta-row"><span class="meta-key">SHA-256</span><span class="meta-val vt-hash" title="点击复制完整 SHA-256" onclick="copyAppPath(event, '${esc(vt.sha256)}')">${esc(vt.sha256.slice(0, 20))}...${esc(vt.sha256.slice(-12))}</span></div>`
             : ""
         }
         ${
-          vt.total_engines
-            ? `<div class="meta-row"><span class="meta-key">引擎统计</span><span class="meta-val">恶意 ${vt.malicious} · 可疑 ${vt.suspicious} · 安全 ${vt.clean_count} / 共 ${vt.total_engines}</span></div>`
+          vt.total_engines > 0
+            ? `<div class="meta-row"><span class="meta-key">VirusTotal 统计</span><span class="meta-val">恶意 ${vt.malicious} · 可疑 ${vt.suspicious || 0} · 安全 ${vt.clean_count} / 共 ${vt.total_engines}</span></div>`
             : ""
         }
-        ${vt.signer ? `<div class="meta-row"><span class="meta-key">数字签名</span><span class="meta-val">${esc(vt.signer)}</span></div>` : ""}
-        ${vt.analysis_date ? `<div class="meta-row"><span class="meta-key">VT 扫描时间</span><span class="meta-val">${esc(vt.analysis_date)}</span></div>` : ""}
+        ${vt.analysis_date ? `<div class="meta-row"><span class="meta-key">检测时间</span><span class="meta-val">${esc(vt.analysis_date)}</span></div>` : ""}
       </div>
       ${flaggedRows ? `<div class="vt-flagged-box">${flaggedRows}</div>` : ""}
       ${vt.message ? `<div class="vt-msg">${esc(vt.message)}</div>` : ""}
@@ -806,25 +828,30 @@ function buildVtPanelHtml(app, encFolder) {
 
   return `
     <div class="detail-panel">
-      <div class="panel-heading">🛡 VirusTotal 病毒安全查杀</div>
+      <div class="panel-heading">🛡 安全体检 & VirusTotal 查杀</div>
       ${bodyHtml}
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
         ${
           hasExe
-            ? `<button class="btn btn-secondary btn-sm" onclick="runVtScan('${encFolder}', this)">🛡 VirusTotal 查杀</button>`
+            ? `<button class="btn btn-secondary btn-sm" onclick="runVtScan('${encFolder}', this, 'local')" title="免费无限次：Windows Defender 查杀 + 数字签名 + SHA-256">🛡 本地安全体检</button>
+               <button class="btn btn-primary btn-sm" onclick="openVtWebReport('${encFolder}', this)" title="自动计算 SHA-256 并免 API 额度直接打开 VirusTotal 官方完整报告页">🌐 打开 VirusTotal 官方报告 ↗</button>`
             : `<span class="form-hint">无可执行程序</span>`
         }
         ${
-          vt?.vt_url
-            ? `<a class="btn btn-ghost btn-sm" href="${esc(vt.vt_url)}" target="_blank" rel="noopener">查看官方完整报告 ↗</a>`
-            : ""
-        }
-        ${
-          vt?.status === "not_found" && STATE.settings.has_vt_api_key && hasExe
-            ? `<button class="btn btn-ghost btn-sm" onclick="runVtUpload('${encFolder}', this)">⬆ 上传文件扫描 (≤32MB)</button>`
+          hasExe && STATE.settings.has_vt_api_key
+            ? `<button class="btn btn-ghost btn-sm" onclick="runVtScan('${encFolder}', this, 'api')" title="消耗 1 次 VirusTotal API 额度直接拉取 70+ 引擎数据">API 查询</button>`
             : ""
         }
       </div>
+      ${
+        hasExe
+          ? `<div class="vt-quick-record">
+              <span class="form-hint">看完官网报告后快捷记录：</span>
+              <button class="btn btn-ghost btn-sm" onclick="recordVtManual('${encFolder}', 0, 72)">✅ 标记 0/72 无毒</button>
+              <button class="btn btn-ghost btn-sm" onclick="promptVtManual('${encFolder}')">✎ 自定义报毒数</button>
+            </div>`
+          : ""
+      }
     </div>
   `;
 }
@@ -1407,13 +1434,15 @@ function cycleTheme() {
   showToast(`已切换主题：${names[next]}`);
 }
 
-async function runVtScan(folder, btnEl = null) {
+async function runVtScan(folder, btnEl = null, mode = "local") {
   if (btnEl) {
     btnEl.classList.add("spin");
     btnEl.disabled = true;
   }
   try {
-    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-scan`, { method: "POST" });
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-scan?mode=${encodeURIComponent(mode)}`, {
+      method: "POST",
+    });
     const idx = STATE.apps.findIndex((a) => a.folder === folder);
     if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
     renderApps();
@@ -1421,28 +1450,68 @@ async function runVtScan(folder, btnEl = null) {
 
     const r = res.report || {};
     if (r.status === "clean") {
-      showToast(`${res.app.name} VirusTotal 查杀安全（0 / ${r.total_engines} 报毒）`, "success");
+      const sigTxt = r.sig_status === "Valid" && r.signer ? ` · 有效签名 (${r.signer})` : "";
+      const detail = r.total_engines > 0 ? `0/${r.total_engines} 报毒` : `Windows Defender 安全通过${sigTxt}`;
+      showToast(`${res.app.name} 安全体检通过（${detail}）`, "success");
     } else if (r.status === "warning") {
       showToast(`${res.app.name} 存在 ${(r.malicious || 0) + (r.suspicious || 0)}/${r.total_engines} 项轻度告警，请打开详情查看`, "error");
     } else if (r.status === "malicious") {
-      showToast(`警告：${res.app.name} 被 ${r.malicious}/${r.total_engines} 个引擎报毒！`, "error");
-    } else if (r.status === "no_api_key") {
-      showToast("已计算 SHA-256！点开详情可直接跳转 VirusTotal 官网，或在设置中填入免费 API Key", "info");
-      if (STATE.activeDetailFolder !== folder) openDetail(folder);
-    } else if (r.status === "not_found") {
-      showToast("VirusTotal 尚未收录该文件哈希，可在详情页点击上传扫描", "info");
-      if (STATE.activeDetailFolder !== folder) openDetail(folder);
+      showToast(`警告：${res.app.name} 检测到安全威胁！请立即打开详情核查`, "error");
     } else {
-      showToast(r.message || "VirusTotal 查询完成", r.status === "error" || r.status === "rate_limited" ? "error" : "info");
+      showToast(r.message || "安全检查完成", "info");
     }
   } catch (e) {
-    showToast(`VirusTotal 查杀失败: ${e.message}`, "error");
+    showToast(`安全检查失败: ${e.message}`, "error");
   } finally {
     if (btnEl) {
       btnEl.classList.remove("spin");
       btnEl.disabled = false;
     }
   }
+}
+
+async function openVtWebReport(folder, btnEl = null) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-hash`, { method: "POST" });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+    window.open(res.vt_url, "_blank", "noopener");
+    showToast("已打开 VirusTotal 官方完整报告页（不消耗 API 额度）", "success");
+  } catch (e) {
+    showToast(`计算 SHA-256 失败: ${e.message}`, "error");
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function recordVtManual(folder, malicious, totalEngines) {
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/vt-record`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ malicious, total_engines: totalEngines }),
+    });
+    const idx = STATE.apps.findIndex((a) => a.folder === folder);
+    if (idx >= 0 && res.app) STATE.apps[idx] = res.app;
+    renderApps();
+    if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
+    showToast(`已保存 VirusTotal 核验结果：${malicious}/${totalEngines}`, "success");
+  } catch (e) {
+    showToast(`保存失败: ${e.message}`, "error");
+  }
+}
+
+function promptVtManual(folder) {
+  const val = prompt("请输入 VirusTotal 官方页面显示的报毒比例（格式如 0/72 或 1/71）：", "0/72");
+  if (!val) return;
+  const m = val.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (!m) {
+    showToast("格式错误，请输入如 0/72", "error");
+    return;
+  }
+  recordVtManual(folder, parseInt(m[1], 10), parseInt(m[2], 10));
 }
 
 async function runVtUpload(folder, btnEl = null) {

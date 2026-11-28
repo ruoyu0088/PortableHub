@@ -44,7 +44,13 @@ from screenshots import fetch_screenshots_for_app
 from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
 from updater import USER_AGENT as UPD_UA
 from updater import check_single_app_update, compare_versions
-from virustotal import check_file_virustotal, upload_file_virustotal
+from virustotal import (
+    check_file_virustotal,
+    compute_file_sha256,
+    record_manual_vt_result,
+    run_local_security_scan,
+    upload_file_virustotal,
+)
 
 HOST = os.environ.get("PORTABLEHUB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORTABLEHUB_PORT", "18765"))
@@ -143,6 +149,11 @@ class AiReplyPayload(BaseModel):
     raw_text: str
     auto_check_update: bool = True
     auto_fetch_screenshots: bool = True
+
+
+class VtRecordPayload(BaseModel):
+    malicious: int = 0
+    total_engines: int = 72
 
 
 def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
@@ -832,7 +843,11 @@ async def api_open_shortcuts_dir():
 
 
 @app.post("/api/apps/{folder}/vt-scan")
-async def vt_scan_app(folder: str):
+async def vt_scan_app(folder: str, mode: str = "local"):
+    """
+    mode='local' (default, zero quota!): Windows Defender scan + Authenticode signature + SHA-256 + VT web URL.
+    mode='api'   (optional): query VirusTotal v3 API (auto-falls back to local scan on 429/missing key).
+    """
     db = load_saved_db()
     item = db.get("apps", {}).get(folder)
     if not item:
@@ -841,8 +856,12 @@ async def vt_scan_app(folder: str):
     if not exe_str or not Path(exe_str).is_file():
         raise HTTPException(status_code=400, detail="该应用没有可查杀的主程序文件")
 
-    api_key = db.get("settings", {}).get("virustotal_api_key", "")
-    report = await check_file_virustotal(Path(exe_str), api_key=api_key)
+    prev = item.get("vt_report")
+    if mode == "api":
+        api_key = db.get("settings", {}).get("virustotal_api_key", "")
+        report = await check_file_virustotal(Path(exe_str), api_key=api_key, existing_report=prev)
+    else:
+        report = await asyncio.to_thread(run_local_security_scan, Path(exe_str), prev)
 
     async with _DB_LOCK:
         db = load_saved_db()
@@ -853,6 +872,53 @@ async def vt_scan_app(folder: str):
         else:
             updated_app = {**item, "vt_report": report}
         return {"ok": True, "report": report, "app": _enrich_app(updated_app)}
+
+
+@app.post("/api/apps/{folder}/vt-hash")
+async def vt_hash_only(folder: str):
+    """Instant SHA-256 + official VirusTotal web URL (no API quota used!)."""
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    exe_str = item.get("exe_path") or ""
+    if not exe_str or not Path(exe_str).is_file():
+        raise HTTPException(status_code=400, detail="该应用没有可执行文件")
+    sha256 = await asyncio.to_thread(compute_file_sha256, Path(exe_str))
+    vt_url = f"https://www.virustotal.com/gui/file/{sha256}"
+    async with _DB_LOCK:
+        db = load_saved_db()
+        cur = db["apps"][folder]
+        rep = dict(cur.get("vt_report") or {})
+        if rep.get("sha256") != sha256:
+            rep = {"status": "local_only", "sha256": sha256, "vt_url": vt_url, "checked_at": time.time()}
+        else:
+            rep["vt_url"] = vt_url
+        cur["vt_report"] = rep
+        save_db(db)
+        return {"ok": True, "sha256": sha256, "vt_url": vt_url, "app": _enrich_app(cur)}
+
+
+@app.post("/api/apps/{folder}/vt-record")
+async def vt_record_manual(folder: str, payload: VtRecordPayload):
+    """Record user-checked VirusTotal web report result (e.g. 0/72) without using API quota."""
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+    exe_str = item.get("exe_path") or ""
+    report = await asyncio.to_thread(
+        record_manual_vt_result,
+        Path(exe_str) if exe_str else Path(""),
+        payload.malicious,
+        payload.total_engines,
+        item.get("vt_report"),
+    )
+    async with _DB_LOCK:
+        db = load_saved_db()
+        db["apps"][folder]["vt_report"] = report
+        save_db(db)
+        return {"ok": True, "report": report, "app": _enrich_app(db["apps"][folder])}
 
 
 @app.post("/api/apps/{folder}/vt-upload")

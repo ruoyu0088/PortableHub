@@ -933,6 +933,16 @@ html, body {
   line-height: 1.45;
 }
 
+.vt-quick-record {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--glass-border);
+}
+
 .size-chip {
   margin-left: auto;
   font-size: 0.72rem;
