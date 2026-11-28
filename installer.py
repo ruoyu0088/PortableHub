@@ -1,0 +1,534 @@
+"""
+PortableHub - 安全便携应用自动更新引擎
+支持从 config/auto_update.json 读取声明式更新配方，执行：
+1. 运行进程占用预检 (psutil)
+2. 流式下载 + 实时进度回报 + SHA-256 / PE / ZIP 完整性校验
+3. Zip Slip 安全防路径穿越 + 顶层单目录自动解包
+4. 用户数据目录/配置白名单保护 (preserve) + 失败自动回滚 (backup -> restore)
+5. 支持三种核心策略: zip_replace / single_exe_replace / zip_extract_files
+"""
+import asyncio
+import fnmatch
+import hashlib
+import os
+import re
+import shutil
+import time
+import zipfile
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import unquote, urlparse
+
+import httpx
+import psutil
+
+from catalog_data import get_auto_update_recipes
+from scanner import DATA_DIR, format_size
+
+DOWNLOADS_ROOT = DATA_DIR / "downloads"
+USER_AGENT = "PortableHub/1.0 (+https://localhost; Windows Portable Auto-Updater)"
+
+
+def find_auto_update_recipe(app: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Match an app record against external config/auto_update.json recipes."""
+    recipes = get_auto_update_recipes()
+    folder = app.get("folder", "")
+    if folder in recipes:
+        return {"recipe_key": folder, **recipes[folder]}
+
+    gh = (app.get("github_repo") or "").strip().lower()
+    if gh:
+        for k, r in recipes.items():
+            if (r.get("github_repo") or "").strip().lower() == gh:
+                return {"recipe_key": k, **r}
+
+    tokens = set(app.get("identity_tokens") or [])
+    if tokens:
+        for k, r in recipes.items():
+            rt = set(r.get("match_tokens") or [])
+            if rt and (tokens & rt):
+                return {"recipe_key": k, **r}
+
+    return None
+
+
+def _is_preserved(name: str, preserve_patterns: List[str]) -> bool:
+    low = name.lower()
+    for pat in preserve_patterns:
+        if fnmatch.fnmatch(low, pat.lower()):
+            return True
+    return False
+
+
+def find_running_processes(
+    target_dir: Path,
+    only_filenames: Optional[List[str]] = None,
+) -> List[str]:
+    """Detect running processes whose executable is inside target_dir (or matches only_filenames)."""
+    try:
+        dir_resolved = str(target_dir.resolve()).lower()
+    except OSError:
+        dir_resolved = str(target_dir).lower()
+    if not dir_resolved.endswith("\\"):
+        dir_resolved += "\\"
+
+    only_set = {f.lower() for f in (only_filenames or [])}
+    running: List[str] = []
+    seen = set()
+
+    for proc in psutil.process_iter(["pid", "name", "exe"]):
+        try:
+            exe = proc.info.get("exe")
+            if not exe:
+                continue
+            exe_low = str(Path(exe).resolve()).lower()
+            if not exe_low.startswith(dir_resolved):
+                continue
+            pname = proc.info.get("name") or Path(exe).name
+            if only_set and Path(exe).name.lower() not in only_set:
+                continue
+            if pname.lower() not in seen:
+                seen.add(pname.lower())
+                running.append(pname)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    return running
+
+
+async def _resolve_github_asset(
+    client: httpx.AsyncClient,
+    repo: str,
+    asset_regex: str,
+    token: str = "",
+) -> Dict[str, Any]:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
+    if token:
+        headers["Authorization"] = f"Bearer {token.strip()}"
+
+    pat = re.compile(asset_regex, re.I)
+
+    # 1. Try official GitHub Releases API
+    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    resp = await client.get(api_url, headers=headers, timeout=15.0)
+    if resp.status_code == 200:
+        data = resp.json()
+        tag = data.get("tag_name") or ""
+        for asset in data.get("assets", []):
+            aname = asset.get("name", "")
+            if pat.search(aname):
+                return {
+                    "download_url": asset["browser_download_url"],
+                    "filename": aname,
+                    "version": tag,
+                    "expected_sha256": "",
+                    "expected_size": int(asset.get("size") or 0),
+                }
+        avail = [a.get("name", "") for a in data.get("assets", [])][:8]
+        raise RuntimeError(f"在 GitHub 最新版本 ({tag}) 中未匹配到资产正则 `{asset_regex}`，可用文件: {avail}")
+
+    # 2. Zero-rate-limit fallback: HEAD /releases/latest -> /releases/expanded_assets/{tag}
+    head = await client.head(f"https://github.com/{repo}/releases/latest", follow_redirects=False, timeout=12.0)
+    loc = head.headers.get("location", "")
+    if "/releases/tag/" not in loc:
+        raise RuntimeError(f"GitHub API 返回 HTTP {resp.status_code} 且无法解析最新版本标签")
+    tag = loc.rstrip("/").split("/releases/tag/")[-1]
+
+    exp_url = f"https://github.com/{repo}/releases/expanded_assets/{tag}"
+    exp = await client.get(exp_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+    if exp.status_code != 200:
+        raise RuntimeError(f"无法获取 GitHub 资产列表 (HTTP {exp.status_code})")
+
+    for m in re.finditer(r'href="(/[^"]+/releases/download/[^"]+)"', exp.text):
+        rel_href = m.group(1)
+        fname = unquote(rel_href.rstrip("/").split("/")[-1])
+        if pat.search(fname):
+            return {
+                "download_url": f"https://github.com{rel_href}",
+                "filename": fname,
+                "version": tag,
+                "expected_sha256": "",
+                "expected_size": 0,
+            }
+    raise RuntimeError(f"在 GitHub 资产页 ({tag}) 中未找到匹配 `{asset_regex}` 的安装包")
+
+
+async def resolve_download_info(
+    client: httpx.AsyncClient,
+    recipe: Dict[str, Any],
+    token: str = "",
+) -> Dict[str, Any]:
+    stype = recipe.get("source_type", "")
+    if stype == "json_api":
+        api_url = recipe["api_url"]
+        r = await client.get(api_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        if r.status_code != 200:
+            raise RuntimeError(f"官方更新接口返回 HTTP {r.status_code}")
+        data = r.json()
+        url = data.get(recipe.get("url_field", "url"))
+        if not url:
+            raise RuntimeError("官方更新接口响应中缺少下载地址")
+        fname = unquote(Path(urlparse(url).path).name) or "update.zip"
+        return {
+            "download_url": url,
+            "filename": fname,
+            "version": str(data.get(recipe.get("version_field", "version"), "")),
+            "expected_sha256": str(data.get(recipe.get("sha256_field", ""), "") or "").lower(),
+            "expected_size": 0,
+        }
+
+    if stype == "github_asset":
+        return await _resolve_github_asset(
+            client,
+            repo=recipe["github_repo"],
+            asset_regex=recipe["asset_regex"],
+            token=token,
+        )
+
+    if stype == "direct_url":
+        url = recipe["download_url"]
+        fname = recipe.get("filename") or unquote(Path(urlparse(url).path).name) or "update.zip"
+        return {
+            "download_url": url,
+            "filename": fname,
+            "version": "",
+            "expected_sha256": "",
+            "expected_size": 0,
+        }
+
+    raise RuntimeError(f"不支持的下载源类型: {stype}")
+
+
+async def download_file_stream(
+    client: httpx.AsyncClient,
+    url: str,
+    dest_path: Path,
+    expected_sha256: str = "",
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> Path:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    hasher = hashlib.sha256()
+    downloaded = 0
+
+    async with client.stream("GET", url, headers={"User-Agent": USER_AGENT}, follow_redirects=True, timeout=60.0) as resp:
+        if resp.status_code != 200:
+            raise RuntimeError(f"下载失败: HTTP {resp.status_code}")
+        total = int(resp.headers.get("content-length") or 0)
+        with open(dest_path, "wb") as f:
+            async for chunk in resp.aiter_bytes(chunk_size=262144):
+                if not chunk:
+                    continue
+                f.write(chunk)
+                hasher.update(chunk)
+                downloaded += len(chunk)
+                if progress_cb:
+                    progress_cb(downloaded, total)
+
+    if downloaded < 1024:
+        raise RuntimeError(f"下载文件异常过小 ({downloaded} bytes)，已中止替换")
+
+    if expected_sha256:
+        actual = hasher.hexdigest().lower()
+        if actual != expected_sha256.lower():
+            raise RuntimeError(f"SHA-256 校验失败！预期 {expected_sha256[:12]}...，实际 {actual[:12]}...")
+
+    return dest_path
+
+
+def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
+    """Extract ZIP archive safely with Zip Slip protection and integrity validation."""
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"压缩包损坏，校验失败文件: {bad}")
+        for member in zf.infolist():
+            member_path = (dest_dir / member.filename).resolve()
+            if not str(member_path).startswith(str(dest_resolved)):
+                raise RuntimeError(f"检测到不安全的压缩包路径: {member.filename}")
+        zf.extractall(dest_dir)
+
+
+def _apply_zip_replace(
+    zip_path: Path,
+    target_dir: Path,
+    work_dir: Path,
+    preserve: List[str],
+    strip_top_dir: Any = "auto",
+) -> int:
+    """
+    Stage-extract ZIP, move old non-preserved files to backup, move new files in,
+    and automatically roll back if anything fails mid-replacement.
+    """
+    staged_dir = work_dir / "staged"
+    backup_dir = work_dir / "backup"
+    for d in (staged_dir, backup_dir):
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+
+    _safe_extract_zip(zip_path, staged_dir)
+
+    # Unwrap single top-level directory inside archive if requested or "auto"
+    source_root = staged_dir
+    top_items = list(staged_dir.iterdir())
+    if (strip_top_dir is True or strip_top_dir == "auto") and len(top_items) == 1 and top_items[0].is_dir():
+        source_root = top_items[0]
+
+    new_items = list(source_root.iterdir())
+    if not new_items:
+        raise RuntimeError("解压后的更新包为空，已中止替换")
+
+    moved_old: List[Tuple[Path, Path]] = []
+    moved_new: List[Path] = []
+    try:
+        # 1. Move non-preserved existing entries out of target_dir into backup_dir
+        for existing in list(target_dir.iterdir()):
+            if _is_preserved(existing.name, preserve):
+                continue
+            dst_bak = backup_dir / existing.name
+            shutil.move(str(existing), str(dst_bak))
+            moved_old.append((dst_bak, existing))
+
+        # 2. Move staged new entries into target_dir
+        for item in new_items:
+            dst = target_dir / item.name
+            if dst.exists() and _is_preserved(item.name, preserve):
+                continue
+            if dst.exists():
+                if dst.is_dir():
+                    shutil.rmtree(dst)
+                else:
+                    dst.unlink()
+            shutil.move(str(item), str(dst))
+            moved_new.append(dst)
+
+        return len(moved_new)
+    except Exception as exc:
+        # Automatic rollback!
+        for np in moved_new:
+            try:
+                if np.is_dir():
+                    shutil.rmtree(np, ignore_errors=True)
+                elif np.exists():
+                    np.unlink()
+            except OSError:
+                pass
+        for bak_p, orig_p in reversed(moved_old):
+            try:
+                if bak_p.exists() and not orig_p.exists():
+                    shutil.move(str(bak_p), str(orig_p))
+            except OSError:
+                pass
+        raise RuntimeError(f"替换文件时发生错误（已自动回滚到原版本）: {exc}") from exc
+
+
+def _apply_single_exe_replace(
+    downloaded_exe: Path,
+    target_dir: Path,
+    work_dir: Path,
+    recipe: Dict[str, Any],
+    current_exe: Optional[Path],
+) -> Path:
+    # Verify PE header ("MZ")
+    with open(downloaded_exe, "rb") as f:
+        magic = f.read(2)
+    if magic != b"MZ":
+        raise RuntimeError("下载的文件不是有效的 Windows 可执行程序 (缺少 MZ 文件头)")
+
+    backup_dir = work_dir / "backup"
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    target_name = recipe.get("target_filename") or downloaded_exe.name
+    dst_exe = target_dir / target_name
+
+    old_to_remove: List[Path] = []
+    glob_pat = recipe.get("remove_old_glob")
+    if glob_pat:
+        old_to_remove.extend(target_dir.glob(glob_pat))
+    if current_exe and current_exe.is_file() and current_exe.parent.resolve() == target_dir.resolve():
+        if current_exe not in old_to_remove:
+            old_to_remove.append(current_exe)
+    if dst_exe.is_file() and dst_exe not in old_to_remove:
+        old_to_remove.append(dst_exe)
+
+    moved_old: List[Tuple[Path, Path]] = []
+    try:
+        for old_f in old_to_remove:
+            if old_f.is_file():
+                bak_f = backup_dir / old_f.name
+                shutil.move(str(old_f), str(bak_f))
+                moved_old.append((bak_f, old_f))
+
+        shutil.move(str(downloaded_exe), str(dst_exe))
+        return dst_exe
+    except Exception as exc:
+        if dst_exe.exists():
+            try:
+                dst_exe.unlink()
+            except OSError:
+                pass
+        for bak_f, orig_f in reversed(moved_old):
+            try:
+                if bak_f.exists() and not orig_f.exists():
+                    shutil.move(str(bak_f), str(orig_f))
+            except OSError:
+                pass
+        raise RuntimeError(f"替换可执行文件失败（已自动回滚）: {exc}") from exc
+
+
+def _apply_zip_extract_files(
+    zip_path: Path,
+    target_dir: Path,
+    work_dir: Path,
+    extract_files: List[str],
+) -> List[Path]:
+    """Extract only specified files from ZIP (at any depth) into target_dir (e.g. bin/) with rollback."""
+    staged_dir = work_dir / "staged"
+    backup_dir = work_dir / "backup"
+    for d in (staged_dir, backup_dir):
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+
+    wanted = {f.lower(): f for f in extract_files}
+    found_staged: Dict[str, Path] = {}
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"压缩包损坏: {bad}")
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            bname = Path(info.filename).name
+            if bname.lower() in wanted and bname.lower() not in found_staged:
+                out_f = staged_dir / wanted[bname.lower()]
+                with zf.open(info, "r") as src, open(out_f, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                found_staged[bname.lower()] = out_f
+
+    if not found_staged:
+        raise RuntimeError(f"压缩包中未找到目标文件: {extract_files}")
+
+    moved_old: List[Tuple[Path, Path]] = []
+    replaced: List[Path] = []
+    try:
+        for low_name, staged_file in found_staged.items():
+            dst = target_dir / staged_file.name
+            if dst.is_file():
+                bak = backup_dir / dst.name
+                shutil.move(str(dst), str(bak))
+                moved_old.append((bak, dst))
+            shutil.move(str(staged_file), str(dst))
+            replaced.append(dst)
+        return replaced
+    except Exception as exc:
+        for rp in replaced:
+            try:
+                if rp.exists():
+                    rp.unlink()
+            except OSError:
+                pass
+        for bak, orig in reversed(moved_old):
+            try:
+                if bak.exists() and not orig.exists():
+                    shutil.move(str(bak), str(orig))
+            except OSError:
+                pass
+        raise RuntimeError(f"更新目标文件失败（已自动回滚）: {exc}") from exc
+
+
+async def run_auto_update(
+    app: Dict[str, Any],
+    recipe: Dict[str, Any],
+    token: str = "",
+    status_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Dict[str, Any]:
+    """
+    Execute full safe auto-update workflow for an app.
+    Calls status_cb with live stage/progress updates.
+    """
+    def _emit(stage: str, percent: int = 0, detail: str = ""):
+        if status_cb:
+            status_cb({"stage": stage, "percent": percent, "detail": detail})
+
+    target_dir = Path(app["path"])
+    if not target_dir.is_dir():
+        raise RuntimeError(f"暂不支持非目录路径的自动更新: {target_dir}")
+
+    mode = recipe.get("install_mode", "zip_replace")
+    preserve = list(recipe.get("preserve", []))
+    extract_files = list(recipe.get("extract_files", []))
+
+    # 1. Pre-flight process check
+    _emit("检查运行进程", 5, "正在检测是否有文件被运行中进程占用...")
+    only_fnames = extract_files if mode == "zip_extract_files" else None
+    running = await asyncio.to_thread(find_running_processes, target_dir, only_fnames)
+    if running:
+        raise RuntimeError(f"检测到程序正在运行（{', '.join(running)}），请先关闭它后再点击自动更新！")
+
+    work_dir = DOWNLOADS_ROOT / f"{app['id']}_{int(time.time())}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, follow_redirects=True, timeout=60.0) as client:
+            # 2. Resolve download URL
+            _emit("解析官方下载地址", 10, "正在获取最新便携版安装源...")
+            dl_info = await resolve_download_info(client, recipe, token=token)
+            dl_url = dl_info["download_url"]
+            dl_name = dl_info["filename"]
+            expected_sha256 = dl_info.get("expected_sha256", "")
+
+            # 3. Stream download with live progress (15% -> 75%)
+            dl_file = work_dir / dl_name
+            last_report = [0.0]
+
+            def _dl_prog(done: int, total: int):
+                now = time.monotonic()
+                if now - last_report[0] < 0.25 and done != total:
+                    return
+                last_report[0] = now
+                if total > 0:
+                    pct = 15 + int((done / total) * 60)
+                    _emit("正在下载最新版本", min(pct, 75), f"{format_size(done)} / {format_size(total)} ({int(done * 100 / total)}%)")
+                else:
+                    _emit("正在下载最新版本", 45, f"已下载 {format_size(done)}")
+
+            _emit("正在下载最新版本", 15, f"准备下载 {dl_name}...")
+            await download_file_stream(client, dl_url, dl_file, expected_sha256=expected_sha256, progress_cb=_dl_prog)
+
+        # 4. Apply update safely with rollback protection
+        _emit("校验并安全替换文件", 82, f"正在解压并应用更新（模式: {mode}）...")
+        if mode == "zip_replace":
+            count = await asyncio.to_thread(
+                _apply_zip_replace,
+                dl_file,
+                target_dir,
+                work_dir,
+                preserve,
+                recipe.get("strip_top_dir", "auto"),
+            )
+            summary = f"已安全替换 {count} 个顶层项目" + (f"（已保护: {', '.join(preserve)}）" if preserve else "")
+        elif mode == "single_exe_replace":
+            cur_exe = Path(app["exe_path"]) if app.get("exe_path") else None
+            new_exe = await asyncio.to_thread(_apply_single_exe_replace, dl_file, target_dir, work_dir, recipe, cur_exe)
+            summary = f"已替换为新版程序 {new_exe.name}"
+        elif mode == "zip_extract_files":
+            replaced = await asyncio.to_thread(_apply_zip_extract_files, dl_file, target_dir, work_dir, extract_files)
+            summary = f"已安全更新 {', '.join(p.name for p in replaced)}"
+        else:
+            raise RuntimeError(f"不支持的安装模式: {mode}")
+
+        _emit("刷新本地版本与图标", 94, summary)
+        return {
+            "ok": True,
+            "filename": dl_name,
+            "target_version": dl_info.get("version", ""),
+            "summary": summary,
+            "mode": mode,
+        }
+    finally:
+        # Clean up temporary downloads/backups on completion or failure
+        shutil.rmtree(work_dir, ignore_errors=True)

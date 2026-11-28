@@ -1205,6 +1205,41 @@ html, body {
   color: var(--accent-1);
   background: rgba(0, 240, 255, 0.16);
 }
+.mini-icon-btn.auto-upd-btn {
+  border-color: rgba(255, 46, 147, 0.55);
+  color: #ff5ca8;
+  background: rgba(255, 46, 147, 0.16);
+  animation: updateGlow 2s ease-in-out infinite;
+}
+.mini-icon-btn.auto-upd-btn:hover {
+  border-color: var(--accent-2);
+  background: rgba(255, 46, 147, 0.28);
+  color: #fff;
+}
+.btn-auto-update {
+  background: linear-gradient(135deg, #ff2e93, #f59e0b);
+  color: #fff;
+  font-weight: 700;
+}
+.btn-auto-update:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 22px rgba(255, 46, 147, 0.42);
+}
+.auto-upd-info {
+  margin-top: 10px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.auto-upd-info code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--accent-1);
+  font-family: Consolas, monospace;
+}
 
 .modal-close {
   position: absolute;

@@ -94,7 +94,7 @@ async function loadData(silent = false) {
       if (still) renderDetailModal(still);
     }
 
-    if (data.tasks && (data.tasks.update_all?.running || data.tasks.screenshots_all?.running)) {
+    if (data.tasks && (data.tasks.update_all?.running || data.tasks.screenshots_all?.running || data.tasks.auto_update?.running)) {
       startTaskPolling();
     }
   } catch (e) {
@@ -361,9 +361,16 @@ function renderApps() {
               <button class="mini-icon-btn" title="打开所在文件夹" onclick="openFolder('${encFolder}')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               </button>
-              <button class="mini-icon-btn" title="检查最新版本" onclick="checkSingleUpdate('${encFolder}', this)">
+              <button class="mini-icon-btn" title="检查最新版本（同时刷新本地版本）" onclick="checkSingleUpdate('${encFolder}', this)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               </button>
+              ${
+                app.auto_update_supported && app.update_status === "update_available"
+                  ? `<button class="mini-icon-btn auto-upd-btn" title="一键自动下载并更新到最新版" onclick="triggerAutoUpdate('${encFolder}')">
+                      ⚡
+                    </button>`
+                  : ""
+              }
               ${
                 primaryLink
                   ? `<a class="mini-icon-btn" href="${esc(primaryLink)}" target="_blank" rel="noopener" title="访问项目地址">
@@ -620,6 +627,28 @@ async function createSingleShortcut(folder) {
   }
 }
 
+async function triggerAutoUpdate(folder) {
+  const app = STATE.apps.find((a) => a.folder === folder);
+  if (!app) return;
+  const preserveTxt = (app.auto_update_preserve || []).length
+    ? `\n受保护的数据/配置（不会被删除）：${app.auto_update_preserve.join(", ")}`
+    : "";
+  const noteTxt = app.auto_update_notes ? `\n说明：${app.auto_update_notes}` : "";
+  const ok = confirm(
+    `确定自动更新「${app.name}」吗？\n\n目标路径：${app.path}${preserveTxt}${noteTxt}\n\n请确保该程序目前已关闭（程序也会自动检测进程占用并支持失败自动回滚）。`
+  );
+  if (!ok) return;
+
+  try {
+    await api(`/api/apps/${encodeURIComponent(folder)}/auto-update`, { method: "POST" });
+    STATE._lastAutoUpdFinished = 0;
+    showToast(`已启动「${app.name}」安全自动更新...`);
+    startTaskPolling();
+  } catch (e) {
+    showToast(`无法启动自动更新: ${e.message}`, "error");
+  }
+}
+
 function startTaskPolling() {
   if (STATE.pollTimer) return;
   const banner = document.getElementById("taskBanner");
@@ -630,6 +659,17 @@ function startTaskPolling() {
       const status = await api("/api/tasks/status");
       const u = status.update_all;
       const s = status.screenshots_all;
+      const au = status.auto_update;
+
+      if (au && au.running) {
+        banner.classList.remove("hidden");
+        const pct = Math.max(0, Math.min(100, au.percent || 0));
+        document.getElementById("taskLabel").textContent = `⚡ 自动更新 [${au.app_name}] · ${au.stage || ""}`;
+        document.getElementById("taskCurrent").textContent = au.detail || "";
+        document.getElementById("taskMetrics").textContent = `${pct}%`;
+        document.getElementById("taskProgressFill").style.width = `${pct}%`;
+        return;
+      }
 
       const active = u.running ? { ...u, kind: "update" } : s.running ? { ...s, kind: "shots" } : null;
       if (active) {
@@ -643,15 +683,23 @@ function startTaskPolling() {
             ? `${active.done} / ${active.total} (${pct}%) · 发现 ${active.updated_found} 个更新`
             : `${active.done} / ${active.total} (${pct}%) · 成功 ${active.fetched} 个`;
         document.getElementById("taskProgressFill").style.width = `${pct}%`;
-
-        // Live refresh UI periodically
         loadData(true);
       } else {
         banner.classList.add("hidden");
         clearInterval(STATE.pollTimer);
         STATE.pollTimer = null;
         await loadData(true);
-        showToast("后台批量任务已全部完成！", "success");
+
+        if (au && au.finished_at && au.finished_at !== STATE._lastAutoUpdFinished) {
+          STATE._lastAutoUpdFinished = au.finished_at;
+          if (au.error) {
+            showToast(`自动更新失败：${au.error}`, "error");
+          } else if (au.result_msg) {
+            showToast(au.result_msg, "success");
+          }
+        } else {
+          showToast("后台批量任务已全部完成！", "success");
+        }
       }
     } catch (e) {
       clearInterval(STATE.pollTimer);
@@ -660,7 +708,7 @@ function startTaskPolling() {
   };
 
   tick();
-  STATE.pollTimer = setInterval(tick, 1200);
+  STATE.pollTimer = setInterval(tick, 900);
 }
 
 // ---------- Detail Modal & Gallery ----------
@@ -747,11 +795,28 @@ function renderDetailModal(app) {
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" onclick="checkSingleUpdate('${encFolder}', this)">立即检查更新</button>
         ${
+          app.auto_update_supported
+            ? `<button class="btn btn-auto-update btn-sm" onclick="triggerAutoUpdate('${encFolder}')" title="${esc(app.auto_update_notes || "自动下载官方最新便携包并安全替换")}">⚡ 一键自动更新</button>`
+            : ""
+        }
+        ${
           app.release_url
             ? `<a class="btn btn-secondary btn-sm" href="${esc(app.release_url)}" target="_blank" rel="noopener">前往下载最新版 ↗</a>`
             : ""
         }
       </div>
+      ${
+        app.auto_update_supported
+          ? `<div class="auto-upd-info">
+              <span>⚡ 已支持安全自动更新（模式：<code>${esc(app.auto_update_mode)}</code>）</span>
+              ${
+                (app.auto_update_preserve || []).length
+                  ? `<span>· 自动保护：<code>${esc(app.auto_update_preserve.join(", "))}</code></span>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
       ${
         app.release_notes
           ? `<div class="release-notes-box">${esc(app.release_notes)}</div>`

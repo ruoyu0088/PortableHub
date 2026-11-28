@@ -23,12 +23,15 @@ from PIL import Image
 from pydantic import BaseModel
 
 from ai_helper import build_ai_prompt, extract_ai_fields
-from catalog_data import APP_CONFIG_PATH, CATALOG_PATH, get_categories
+from catalog_data import APP_CONFIG_PATH, AUTO_UPDATE_PATH, CATALOG_PATH, get_categories
+from installer import find_auto_update_recipe, run_auto_update
 from scanner import (
     APPS_ROOT,
     BASE_DIR,
     SCREENSHOTS_DIR,
     STATIC_DIR,
+    compute_size_and_stats,
+    extract_exe_icon,
     format_size,
     load_saved_db,
     refresh_app_local_state,
@@ -40,7 +43,7 @@ from screenshots import USER_AGENT as SHOT_UA
 from screenshots import fetch_screenshots_for_app
 from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
 from updater import USER_AGENT as UPD_UA
-from updater import check_single_app_update
+from updater import check_single_app_update, compare_versions
 
 HOST = os.environ.get("PORTABLEHUB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORTABLEHUB_PORT", "18765"))
@@ -86,6 +89,17 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 TASK_STATE: Dict[str, Any] = {
     "update_all": {"running": False, "total": 0, "done": 0, "current": "", "updated_found": 0, "started_at": 0},
     "screenshots_all": {"running": False, "total": 0, "done": 0, "current": "", "fetched": 0, "started_at": 0},
+    "auto_update": {
+        "running": False,
+        "folder": "",
+        "app_name": "",
+        "stage": "",
+        "percent": 0,
+        "detail": "",
+        "error": "",
+        "result_msg": "",
+        "finished_at": 0,
+    },
 }
 
 _DB_LOCK = asyncio.Lock()
@@ -127,6 +141,29 @@ class AiReplyPayload(BaseModel):
     raw_text: str
     auto_check_update: bool = True
     auto_fetch_screenshots: bool = True
+
+
+def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach live external auto-update recipe flags without mutating saved DB."""
+    out = dict(app_item)
+    recipe = find_auto_update_recipe(app_item)
+    out["auto_update_supported"] = recipe is not None
+    if recipe:
+        out["auto_update_mode"] = recipe.get("install_mode", "")
+        out["auto_update_preserve"] = list(recipe.get("preserve", []))
+        out["auto_update_notes"] = recipe.get("notes", "")
+    else:
+        out["auto_update_mode"] = ""
+        out["auto_update_preserve"] = []
+        out["auto_update_notes"] = ""
+    return out
+
+
+def _sorted_apps(db: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return sorted(
+        (_enrich_app(a) for a in db.get("apps", {}).values()),
+        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
+    )
 
 
 def _compute_stats(db: Dict[str, Any]) -> Dict[str, Any]:
@@ -184,7 +221,7 @@ async def dev_version():
         "html": _asset_mtime(STATIC_DIR / "index.html"),
         "css": _asset_mtime(STATIC_DIR / "styles.css"),
         "js": _asset_mtime(STATIC_DIR / "app.js"),
-        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}",
+        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}",
     }
 
 
@@ -198,12 +235,8 @@ async def get_apps():
     db = load_saved_db()
     if not db.get("apps"):
         db = await asyncio.to_thread(scan_all_apps, True, True)
-    apps_list = sorted(
-        db.get("apps", {}).values(),
-        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
-    )
+    apps_list = _sorted_apps(db)
     settings = db.get("settings", {})
-    # Mask github token slightly in response, just indicate whether set
     safe_settings = {
         "theme": settings.get("theme", "cyber"),
         "has_github_token": bool(settings.get("github_token")),
@@ -223,10 +256,6 @@ async def scan_new_only():
     async with _DB_LOCK:
         res = await asyncio.to_thread(scan_apps, True, True, True)
     db = res["db"]
-    apps_list = sorted(
-        db.get("apps", {}).values(),
-        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
-    )
     return {
         "ok": True,
         "mode": "new_only",
@@ -234,7 +263,7 @@ async def scan_new_only():
         "migrated": res["migrated"],
         "added_count": len(res["added"]),
         "migrated_count": len(res["migrated"]),
-        "apps": apps_list,
+        "apps": _sorted_apps(db),
         "stats": _compute_stats(db),
     }
 
@@ -245,17 +274,13 @@ async def rescan_apps():
     async with _DB_LOCK:
         res = await asyncio.to_thread(scan_apps, False, True, True)
     db = res["db"]
-    apps_list = sorted(
-        db.get("apps", {}).values(),
-        key=lambda a: (not a.get("favorite", False), a.get("name", "").lower()),
-    )
     return {
         "ok": True,
         "mode": "full",
         "added": res["added"],
         "migrated": res["migrated"],
         "removed": res["removed"],
-        "apps": apps_list,
+        "apps": _sorted_apps(db),
         "stats": _compute_stats(db),
     }
 
@@ -397,7 +422,110 @@ async def check_one_update(folder: str):
             updated_app = db["apps"][folder]
         else:
             updated_app = {**fresh_item, **res}
-        return {"ok": True, "app": updated_app, "stats": _compute_stats(db)}
+        return {"ok": True, "app": _enrich_app(updated_app), "stats": _compute_stats(db)}
+
+
+async def _run_auto_update_background(folder: str, app_snapshot: Dict[str, Any], recipe: Dict[str, Any], token: str):
+    state = TASK_STATE["auto_update"]
+    state.update(
+        {
+            "running": True,
+            "folder": folder,
+            "app_name": app_snapshot.get("name", folder),
+            "stage": "准备中",
+            "percent": 2,
+            "detail": "正在启动安全自动更新引擎...",
+            "error": "",
+            "result_msg": "",
+        }
+    )
+
+    def _on_progress(info: Dict[str, Any]):
+        state["stage"] = info.get("stage", "")
+        state["percent"] = int(info.get("percent", 0))
+        state["detail"] = info.get("detail", "")
+
+    try:
+        old_exe = app_snapshot.get("exe_path", "")
+        result = await run_auto_update(app_snapshot, recipe, token=token, status_cb=_on_progress)
+
+        # Refresh local version, exe_path, size, icon, and update_status
+        async with _DB_LOCK:
+            db = load_saved_db()
+            cur = db.get("apps", {}).get(folder)
+            if cur:
+                # Force re-detect exe if single_exe_replace changed filename (e.g. rufus-4.9p -> rufus-4.16p)
+                if cur.get("exe_path") and not Path(cur["exe_path"]).is_file():
+                    cur["exe_path"] = ""
+                loc_upd = await asyncio.to_thread(refresh_app_local_state, cur)
+                cur.update(loc_upd)
+
+                # Refresh folder size for standalone dirs
+                if not cur.get("source_container") and Path(cur["path"]).is_dir():
+                    sz, cnt, mt = await asyncio.to_thread(compute_size_and_stats, Path(cur["path"]))
+                    cur["size_bytes"] = sz
+                    cur["size_human"] = format_size(sz)
+                    cur["file_count"] = cnt
+                    cur["mtime"] = mt
+
+                # Refresh icon if exe path changed
+                if cur.get("exe_path") and cur["exe_path"] != old_exe:
+                    ic = await asyncio.to_thread(extract_exe_icon, Path(cur["exe_path"]), cur["id"])
+                    if ic:
+                        cur["icon_url"] = ic
+                    # Keep Flow Launcher shortcut synced if shortcuts/ already exists
+                    if SHORTCUTS_DIR.is_dir() and not cur.get("is_cli_tool"):
+                        try:
+                            await asyncio.to_thread(create_shortcut_for_app, cur)
+                        except Exception:
+                            pass
+
+                # Update latest_version / update_status cleanly
+                if result.get("target_version") and not cur.get("latest_version"):
+                    cur["latest_version"] = result["target_version"].lstrip("vV")
+                if cur.get("latest_version"):
+                    cur["update_status"] = compare_versions(cur.get("local_version", ""), cur["latest_version"])
+                else:
+                    cur["update_status"] = "up_to_date"
+                cur["check_error"] = ""
+                cur["last_checked"] = time.time()
+                save_db(db)
+                new_ver = cur.get("local_version", "")
+            else:
+                new_ver = ""
+
+        ver_suffix = f"（当前版本 v{new_ver}）" if new_ver else ""
+        state["percent"] = 100
+        state["stage"] = "更新完成"
+        state["detail"] = result.get("summary", "")
+        state["result_msg"] = f"{app_snapshot.get('name', folder)} 自动更新完成{ver_suffix}！{result.get('summary', '')}"
+    except Exception as e:
+        state["stage"] = "更新失败"
+        state["error"] = str(e)
+        state["detail"] = str(e)
+    finally:
+        state["running"] = False
+        state["finished_at"] = time.time()
+
+
+@app.post("/api/apps/{folder}/auto-update")
+async def start_auto_update(folder: str):
+    if TASK_STATE["auto_update"]["running"]:
+        cur_name = TASK_STATE["auto_update"].get("app_name", "")
+        raise HTTPException(status_code=409, detail=f"正在自动更新 {cur_name}，请稍候完成后再试")
+
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+    recipe = find_auto_update_recipe(item)
+    if not recipe:
+        raise HTTPException(status_code=400, detail="该软件暂未在 config/auto_update.json 中配置自动更新配方")
+
+    token = db.get("settings", {}).get("github_token", "")
+    asyncio.create_task(_run_auto_update_background(folder, dict(item), recipe, token))
+    return {"ok": True, "started": True, "app_name": item.get("name", folder), "mode": recipe.get("install_mode", "")}
 
 
 async def _run_update_all_background():

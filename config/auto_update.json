@@ -1,0 +1,83 @@
+{
+  "recipes": {
+    "vscode": {
+      "match_tokens": ["exe:code", "pe:visualstudiocode", "dir:vscode"],
+      "source_type": "json_api",
+      "api_url": "https://update.code.visualstudio.com/api/update/win32-x64-archive/stable/latest",
+      "url_field": "url",
+      "version_field": "productVersion",
+      "sha256_field": "sha256hash",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["data"],
+      "notes": "从微软官方 API 下载最新稳定版 win32-x64 便携 ZIP 并校验 SHA-256，保留 data 便携配置目录。"
+    },
+    "rufus": {
+      "match_tokens": ["exe:rufus", "pe:rufus", "dir:rufus"],
+      "source_type": "github_asset",
+      "github_repo": "pbatard/rufus",
+      "asset_regex": "^rufus-[\\d.]+p\\.exe$",
+      "install_mode": "single_exe_replace",
+      "remove_old_glob": "rufus-*p.exe",
+      "preserve": ["Rufus", "rufus.ini"],
+      "notes": "从 GitHub Releases 下载最新便携版 rufus-*p.exe，替换旧版并保留 Rufus 配置目录。"
+    },
+    "ScreenToGif.2.43.1.Light.Portable.x64": {
+      "match_tokens": ["exe:screentogif", "pe:screentogif", "dir:screentogif"],
+      "source_type": "github_asset",
+      "github_repo": "NickeManarin/ScreenToGif",
+      "asset_regex": "^ScreenToGif\\.[\\d.]+\\.Light\\.Portable\\.x64\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["Settings.xaml", "Logs"],
+      "notes": "从 GitHub Releases 下载最新 x64 轻量便携 ZIP 解压覆盖，保留 Settings.xaml。"
+    },
+    "jwno": {
+      "match_tokens": ["exe:jwno", "pe:jwno", "dir:jwno"],
+      "source_type": "github_asset",
+      "github_repo": "agent-kilo/jwno",
+      "asset_regex": "^jwno\\.exe$",
+      "install_mode": "single_exe_replace",
+      "target_filename": "jwno.exe",
+      "preserve": ["*.janet", "config*"],
+      "notes": "从 GitHub Releases 下载最新 jwno.exe 直接替换，保留所有 Janet 脚本配置。"
+    },
+    "musicplayer2": {
+      "match_tokens": ["exe:musicplayer2", "pe:musicplayer2", "dir:musicplayer2"],
+      "source_type": "github_asset",
+      "github_repo": "zhongyang219/MusicPlayer2",
+      "asset_regex": "^MusicPlayer2_.*_x64\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": ["config.ini", "data.dat", "global_cfg.ini", "lyrics", "cover", "*.playlist", "recent_path.dat"],
+      "notes": "从 GitHub Releases 下载最新 x64 ZIP 替换程序文件，保留播放列表、歌词、封面与个人配置。"
+    },
+    "Autoruns": {
+      "match_tokens": ["exe:autoruns", "pe:sysinternalsautoruns", "dir:autoruns"],
+      "source_type": "direct_url",
+      "download_url": "https://download.sysinternals.com/files/Autoruns.zip",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": [],
+      "notes": "从微软 Sysinternals 官方直链下载最新 Autoruns.zip 并解压替换。"
+    },
+    "bin::uv": {
+      "match_tokens": ["exe:uv", "suite:bin:uv"],
+      "source_type": "github_asset",
+      "github_repo": "astral-sh/uv",
+      "asset_regex": "^uv-x86_64-pc-windows-msvc\\.zip$",
+      "install_mode": "zip_extract_files",
+      "extract_files": ["uv.exe", "uvx.exe", "uvw.exe"],
+      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 uv.exe、uvx.exe、uvw.exe。"
+    },
+    "bin::pandoc": {
+      "match_tokens": ["exe:pandoc", "suite:bin:pandoc"],
+      "source_type": "github_asset",
+      "github_repo": "jgm/pandoc",
+      "asset_regex": "^pandoc-[\\d.]+-windows-x86_64\\.zip$",
+      "install_mode": "zip_extract_files",
+      "extract_files": ["pandoc.exe"],
+      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 pandoc.exe。"
+    }
+  }
+}
