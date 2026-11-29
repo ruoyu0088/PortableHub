@@ -7,12 +7,23 @@ set "PORTABLEHUB_HOST=127.0.0.1"
 set "PORTABLEHUB_PORT=18765"
 :: ================================================================
 
-set "PYTHON_EXE=C:\pixi_env\.pixi\envs\default\python.exe"
+:: ========== Python 环境自动探测 ==========
+:: 可通过环境变量 PORTABLEHUB_PYTHON 指定，否则依次查找 .venv -> pixi_env -> 系统 PATH 中的 python
+set "PYTHON_EXE="
+if defined PORTABLEHUB_PYTHON if exist "%PORTABLEHUB_PYTHON%" set "PYTHON_EXE=%PORTABLEHUB_PYTHON%"
+if not defined PYTHON_EXE if exist "%~dp0.venv\Scripts\python.exe" set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
+if not defined PYTHON_EXE if exist "C:\pixi_env\.pixi\envs\default\python.exe" set "PYTHON_EXE=C:\pixi_env\.pixi\envs\default\python.exe"
+if not defined PYTHON_EXE (
+    for /f "delims=" %%P in ('where python 2^>nul') do (
+        if not defined PYTHON_EXE set "PYTHON_EXE=%%P"
+    )
+)
 set "APP_DIR=%~dp0"
 set "URL=http://%PORTABLEHUB_HOST%:%PORTABLEHUB_PORT%"
 
-if not exist "%PYTHON_EXE%" (
-    echo [错误] 未找到指定的 Python 环境: %PYTHON_EXE%
+if not defined PYTHON_EXE (
+    echo [错误] 未找到可用的 Python 解释器！请安装 Python 3.10+ 并执行 pip install -r requirements.txt
+    echo        或设置环境变量 PORTABLEHUB_PYTHON 指向 python.exe。
     pause
     exit /b 1
 )

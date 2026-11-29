@@ -1,6 +1,6 @@
 """
 PortableHub - FastAPI 后端主服务
-运行方式: C:\\pixi_env\\.pixi\\envs\\default\\python.exe server.py
+运行方式: python server.py
 """
 import asyncio
 from contextlib import asynccontextmanager
