@@ -284,10 +284,71 @@ async def download_file_stream(
     return dest_path
 
 
+def _find_7z_exe() -> Optional[Path]:
+    """Locate installed or portable 7-Zip CLI (7z.exe) for NSIS/SFX/7z/MSI extraction."""
+    w = shutil.which("7z") or shutil.which("7z.exe")
+    if w and Path(w).is_file():
+        return Path(w)
+    for cand in (
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "7-Zip" / "7z.exe",
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "7-Zip" / "7z.exe",
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _safe_extract_with_7z(archive_path: Path, dest_dir: Path) -> None:
+    """Safely inspect and extract NSIS setup .exe / .7z / .msi via 7-Zip without ever executing the installer."""
+    seven_z = _find_7z_exe()
+    if not seven_z:
+        raise RuntimeError(f"无法解包 {archive_path.name}：本机未找到 7-Zip (7z.exe)")
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_resolved = dest_dir.resolve()
+
+    list_res = subprocess.run(
+        [str(seven_z), "l", "-slt", str(archive_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if list_res.returncode != 0:
+        raise RuntimeError(f"7-Zip 校验安装包失败: {(list_res.stderr or list_res.stdout).strip()[:220]}")
+
+    # Validate every entry path inside the archive against Zip Slip
+    seen_sep = False
+    for line in (list_res.stdout or "").splitlines():
+        if line.startswith("----------"):
+            seen_sep = True
+            continue
+        if not seen_sep or not line.startswith("Path = "):
+            continue
+        entry_name = line[7:].strip()
+        if not entry_name:
+            continue
+        if entry_name.startswith(("/", "\\")) or re.match(r"^[a-zA-Z]:", entry_name):
+            raise RuntimeError(f"检测到不安全的安装包路径: {entry_name}")
+        member_path = (dest_dir / entry_name).resolve()
+        if not str(member_path).startswith(str(dest_resolved)):
+            raise RuntimeError(f"检测到不安全的安装包路径穿越: {entry_name}")
+
+    ext_res = subprocess.run(
+        [str(seven_z), "x", "-y", f"-o{dest_dir}", str(archive_path)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if ext_res.returncode != 0:
+        raise RuntimeError(f"7-Zip 解包 {archive_path.name} 失败: {(ext_res.stderr or ext_res.stdout).strip()[:240]}")
+
+
 def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
     """
-    Extract ZIP or 7z/tar archive safely with Zip Slip protection and integrity validation.
-    Uses Python zipfile for .zip, and Windows built-in bsdtar (libarchive) for .7z / .tar.* archives.
+    Extract ZIP, 7z, tar, or NSIS/SFX setup .exe safely with Zip Slip protection.
+    NEVER executes .exe files — only unpacks their archive payload.
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_resolved = dest_dir.resolve()
@@ -305,9 +366,16 @@ def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
             zf.extractall(dest_dir)
         return
 
+    if suf in (".exe", ".msi"):
+        _safe_extract_with_7z(archive_path, dest_dir)
+        return
+
     # Support .7z / .tar.gz / .tar.xz / .tar.zst via Windows 11 built-in bsdtar (libarchive)
     tar_exe = shutil.which("tar") or r"C:\Windows\System32\tar.exe"
     if not Path(tar_exe).is_file():
+        if suf == ".7z" and _find_7z_exe():
+            _safe_extract_with_7z(archive_path, dest_dir)
+            return
         raise RuntimeError(f"无法解压 {suf} 格式：系统未找到 tar.exe")
 
     list_res = subprocess.run(
@@ -549,12 +617,15 @@ def _apply_single_exe_replace(
 
 
 def _apply_zip_extract_files(
-    zip_path: Path,
+    archive_path: Path,
     target_dir: Path,
     work_dir: Path,
     extract_files: List[str],
 ) -> List[Path]:
-    """Extract only specified files from ZIP (at any depth) into target_dir (e.g. bin/) with rollback."""
+    """
+    Extract only specified files from a ZIP / 7z / NSIS setup .exe (at any depth)
+    into target_dir with backup & automatic rollback. NEVER executes setup .exe files.
+    """
     staged_dir = work_dir / "staged"
     backup_dir = work_dir / "backup"
     for d in (staged_dir, backup_dir):
@@ -565,22 +636,46 @@ def _apply_zip_extract_files(
     wanted = {f.lower(): f for f in extract_files}
     found_staged: Dict[str, Path] = {}
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        bad = zf.testzip()
-        if bad is not None:
-            raise RuntimeError(f"压缩包损坏: {bad}")
-        for info in zf.infolist():
-            if info.is_dir():
+    if archive_path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                raise RuntimeError(f"压缩包损坏: {bad}")
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                bname = Path(info.filename).name
+                if bname.lower() in wanted and bname.lower() not in found_staged:
+                    out_f = staged_dir / wanted[bname.lower()]
+                    with zf.open(info, "r") as src, open(out_f, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    found_staged[bname.lower()] = out_f
+    else:
+        raw_dir = work_dir / "raw_extract"
+        if raw_dir.exists():
+            shutil.rmtree(raw_dir, ignore_errors=True)
+        _safe_extract_zip(archive_path, raw_dir)
+        for p in raw_dir.rglob("*"):
+            if not p.is_file():
                 continue
-            bname = Path(info.filename).name
+            # Ignore NSIS installer temp plugins directory
+            if any(part.lower() == "$pluginsdir" for part in p.relative_to(raw_dir).parts):
+                continue
+            bname = p.name
             if bname.lower() in wanted and bname.lower() not in found_staged:
                 out_f = staged_dir / wanted[bname.lower()]
-                with zf.open(info, "r") as src, open(out_f, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+                shutil.move(str(p), str(out_f))
                 found_staged[bname.lower()] = out_f
 
     if not found_staged:
-        raise RuntimeError(f"压缩包中未找到目标文件: {extract_files}")
+        raise RuntimeError(f"安装包中未找到目标文件: {extract_files}")
+
+    # Sanity check extracted .exe files start with MZ PE header
+    for fpath in found_staged.values():
+        if fpath.suffix.lower() == ".exe":
+            with open(fpath, "rb") as fh:
+                if fh.read(2) != b"MZ":
+                    raise RuntimeError(f"解包出的 {fpath.name} 不是有效的 Windows 可执行文件")
 
     moved_old: List[Tuple[Path, Path]] = []
     replaced: List[Path] = []

@@ -200,6 +200,15 @@
       "strip_top_dir": "auto",
       "preserve": ["bios", "memcards", "sstates", "cheats", "cheats_ws", "covers", "inis", "textures", "gamesettings", "snaps", "videos", "portable.ini", "portable.txt", "cache"],
       "notes": "从 GitHub Releases 下载最新 pcsx2-v*-windows-x64-Qt.7z（使用 Windows 内置 bsdtar 安全解压），自动保护 bios、记忆卡 (memcards)、即时存档 (sstates)、高清纹理、金手指与个人配置。"
+    },
+    "kurocat": {
+      "match_tokens": ["exe:kurocat", "pe:kurocat", "dir:kurocat"],
+      "source_type": "github_asset",
+      "github_repo": "qianyiai/KuroCat",
+      "asset_regex": "^KuroCat-[\\d.]+-x64-setup\\.exe$",
+      "install_mode": "zip_extract_files",
+      "extract_files": ["KuroCat.exe"],
+      "notes": "从 GitHub Releases 下载最新 KuroCat-*-x64-setup.exe，绝不运行安装程序，直接通过 7-Zip 静默解包提取其中的 KuroCat.exe 并安全替换本地主程序（自动过滤 $PLUGINSDIR 与 uninstall.exe）。"
     }
   }
 }
