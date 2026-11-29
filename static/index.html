@@ -44,11 +44,17 @@
         <input
           id="searchInput"
           type="text"
-          placeholder="全局搜索名称、文件夹名、EXE、简介、标签... (按 / 聚焦)"
+          placeholder="筛选当前列表... (按 / 聚焦，按 Ctrl+K 呼出快速启动器)"
           autocomplete="off"
         />
         <kbd class="search-kbd">/</kbd>
       </div>
+
+      <button class="launcher-trigger-btn" id="btnOpenLauncher" onclick="openLauncher()" title="呼出 Flow Launcher 风格快速启动器 (Ctrl+K 或 Alt+K)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>启动器</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
 
       <div class="top-actions">
         <button class="btn btn-primary glow-btn" id="btnCheckAll" onclick="checkAllUpdates()">
@@ -385,6 +391,156 @@
 
   <!-- Hidden Upload Input -->
   <input type="file" id="screenshotFileInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="handleScreenshotUpload(event)" />
+
+  <!-- Flow Launcher Style Quick Command Palette -->
+  <div class="launcher-backdrop hidden" id="launcherOverlay" onclick="closeLauncherOnBackdrop(event)">
+    <div class="launcher-box glass-strong" role="dialog" aria-modal="true" aria-label="快速启动器">
+      <div class="launcher-head">
+        <div class="launcher-lead" id="launcherLead">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </div>
+        <div class="launcher-app-chip hidden" id="launcherAppChip" onclick="exitLauncherActionMode()" title="返回应用列表 (Backspace / ←)">
+          <span class="launcher-chip-back">←</span>
+          <span class="launcher-chip-icon" id="launcherChipIcon"></span>
+          <span class="launcher-chip-name" id="launcherChipName"></span>
+        </div>
+        <input
+          id="launcherInput"
+          class="launcher-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="输入应用名 / 缩写 / EXE 快速启动… (Enter 直接运行，Tab 展开操作)"
+        />
+        <div class="launcher-head-tools">
+          <button type="button" class="launcher-tool-btn" id="btnLauncherManageActions" onclick="toggleLauncherManageView()" title="管理 / 新增自定义 Action">
+            <span>+ Action</span>
+          </button>
+          <button type="button" class="launcher-close-btn" onclick="closeLauncher()" title="关闭 (Esc)">&times;</button>
+        </div>
+      </div>
+
+      <!-- List View (Apps or Actions) -->
+      <div class="launcher-body" id="launcherListView">
+        <div class="launcher-list" id="launcherList"></div>
+      </div>
+
+      <!-- Custom Action Manager View -->
+      <div class="launcher-manage hidden" id="launcherManageView">
+        <div class="launcher-manage-top">
+          <div>
+            <div class="launcher-manage-title">自定义启动器 Actions</div>
+            <div class="launcher-manage-sub">在任意应用按 <kbd>Tab</kbd> 或 <kbd>Shift+Enter</kbd> 时自动出现在操作菜单中；支持模板变量。</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleLauncherManageView(false)">← 返回启动器</button>
+        </div>
+
+        <div class="launcher-existing-actions" id="launcherExistingActions"></div>
+
+        <form id="launcherActionForm" class="launcher-action-form" onsubmit="saveCustomLauncherAction(event)">
+          <input type="hidden" id="laEditId" value="" />
+          <div class="la-form-head">
+            <strong id="laFormTitle">➕ 新增自定义 Action</strong>
+            <div class="la-presets">
+              <span class="la-presets-label">快速套用：</span>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('vscode')">VS Code 打开目录</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('cmd')">CMD 打开目录</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('google')">Google 搜索</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('copy_cd')">复制 cd 命令</button>
+            </div>
+          </div>
+
+          <div class="la-grid">
+            <div class="form-group">
+              <label>名称 *</label>
+              <input id="laName" required placeholder="例如：用 VS Code 打开目录" />
+            </div>
+            <div class="form-group la-icon-col">
+              <label>图标</label>
+              <input id="laIcon" value="⚡" maxlength="4" placeholder="⚡" />
+            </div>
+            <div class="form-group">
+              <label>动作类型</label>
+              <select id="laType" onchange="onLauncherActionTypeChange()">
+                <option value="command">本地命令 / 程序 (command)</option>
+                <option value="url">打开网页链接 (url)</option>
+                <option value="copy">复制文本到剪贴板 (copy)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>适用范围</label>
+              <select id="laOnlyWhen">
+                <option value="always">全部应用</option>
+                <option value="has_exe">仅含主程序 (.exe)</option>
+                <option value="has_homepage">仅含官网/仓库链接</option>
+              </select>
+            </div>
+
+            <div class="form-group full" id="laFieldCommand">
+              <div class="la-subgrid">
+                <div class="form-group">
+                  <label>可执行程序 (executable) *</label>
+                  <input id="laExecutable" placeholder="例如：powershell.exe / code / {exe} / C:\...\tool.exe" />
+                </div>
+                <div class="form-group">
+                  <label>启动参数 (args)</label>
+                  <input id="laArgs" placeholder='例如："{dir}" 或 /c start "" "{exe}"' />
+                </div>
+              </div>
+              <div class="la-subgrid" style="margin-top:8px">
+                <div class="form-group">
+                  <label>工作目录 (cwd)</label>
+                  <input id="laCwd" value="{dir}" placeholder="{dir}" />
+                </div>
+                <div class="la-checks">
+                  <label class="cyber-check"><input type="checkbox" id="laRunAdmin" /><span>管理员提权 (UAC)</span></label>
+                  <label class="cyber-check"><input type="checkbox" id="laTerminal" /><span>新终端窗口运行</span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group full hidden" id="laFieldUrl">
+              <label>URL 模板 *</label>
+              <input id="laUrl" placeholder="例如：https://www.google.com/search?q={name}+portable" />
+            </div>
+
+            <div class="form-group full hidden" id="laFieldCopy">
+              <label>复制文本模板 *</label>
+              <input id="laText" placeholder='例如：cd /d "{dir}"' />
+            </div>
+
+            <div class="form-group">
+              <label>副标题说明（可选）</label>
+              <input id="laSubtitle" placeholder="支持变量，如：在 {dir} 启动" />
+            </div>
+            <div class="form-group">
+              <label>检索关键词（逗号分隔）</label>
+              <input id="laKeywords" placeholder="例如：vscode, code, edit, 编辑" />
+            </div>
+          </div>
+
+          <div class="la-vars-bar">
+            <span>可用变量（点击插入）：</span>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{exe}')">{exe}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{exe_name}')">{exe_name}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{dir}')">{dir}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{name}')">{name}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{folder}')">{folder}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{version}')">{version}</button>
+            <button type="button" class="la-var-chip" onclick="insertLauncherVar('{homepage}')">{homepage}</button>
+          </div>
+
+          <div class="la-form-footer">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetLauncherActionForm()">重置表单</button>
+            <button type="submit" class="btn btn-primary btn-sm glow-btn" id="laSubmitBtn">保存自定义 Action</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Footer Keyboard Hints -->
+      <div class="launcher-footer" id="launcherFooter"></div>
+    </div>
+  </div>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>

@@ -1,0 +1,40 @@
+{
+  "actions": [
+    {
+      "id": "run_as_admin",
+      "name": "以管理员身份运行",
+      "subtitle": "提权 (UAC) 运行 {exe_name}",
+      "icon": "🛡️",
+      "type": "command",
+      "executable": "{exe}",
+      "args": "",
+      "cwd": "{dir}",
+      "run_as_admin": true,
+      "only_when": "has_exe",
+      "keywords": ["admin", "sudo", "uac", "管理员", "提权"]
+    },
+    {
+      "id": "open_terminal",
+      "name": "在终端中打开目录",
+      "subtitle": "在 {dir} 启动 PowerShell",
+      "icon": "💻",
+      "type": "command",
+      "executable": "powershell.exe",
+      "args": "-NoExit -Command \"Set-Location -LiteralPath '{dir}'\"",
+      "cwd": "{dir}",
+      "terminal": true,
+      "only_when": "always",
+      "keywords": ["term", "terminal", "cmd", "powershell", "ps", "wt", "终端", "命令行"]
+    },
+    {
+      "id": "open_homepage",
+      "name": "打开官网 / 仓库主页",
+      "subtitle": "{homepage}",
+      "icon": "🌐",
+      "type": "url",
+      "url": "{homepage}",
+      "only_when": "has_homepage",
+      "keywords": ["web", "home", "homepage", "github", "site", "官网", "主页"]
+    }
+  ]
+}

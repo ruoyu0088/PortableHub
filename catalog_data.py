@@ -13,10 +13,12 @@ CONFIG_DIR = BASE_DIR / "config"
 APP_CONFIG_PATH = CONFIG_DIR / "app_config.json"
 CATALOG_PATH = CONFIG_DIR / "catalog.json"
 AUTO_UPDATE_PATH = CONFIG_DIR / "auto_update.json"
+LAUNCHER_ACTIONS_PATH = CONFIG_DIR / "launcher_actions.json"
 
 _CONFIG_CACHE: Tuple[float, Dict[str, Any]] = (-1.0, {})
 _CATALOG_CACHE: Tuple[float, Dict[str, Any]] = (-1.0, {})
 _AUTO_UPDATE_CACHE: Tuple[float, Dict[str, Any]] = (-1.0, {})
+_LAUNCHER_ACTIONS_CACHE: Tuple[float, Dict[str, Any]] = (-1.0, {})
 
 
 def _read_json_cached(path: Path, cache: Tuple[float, Dict[str, Any]]) -> Tuple[float, Dict[str, Any]]:
@@ -70,6 +72,13 @@ def get_auto_update_recipes() -> Dict[str, Dict[str, Any]]:
     global _AUTO_UPDATE_CACHE
     _AUTO_UPDATE_CACHE = _read_json_cached(AUTO_UPDATE_PATH, _AUTO_UPDATE_CACHE)
     return dict(_AUTO_UPDATE_CACHE[1].get("recipes", {}))
+
+
+def get_launcher_actions() -> List[Dict[str, Any]]:
+    global _LAUNCHER_ACTIONS_CACHE
+    _LAUNCHER_ACTIONS_CACHE = _read_json_cached(LAUNCHER_ACTIONS_PATH, _LAUNCHER_ACTIONS_CACHE)
+    raw = _LAUNCHER_ACTIONS_CACHE[1].get("actions", [])
+    return [dict(a) for a in raw if isinstance(a, dict) and a.get("id")]
 
 
 def get_bin_suites() -> Dict[str, Dict[str, Any]]:

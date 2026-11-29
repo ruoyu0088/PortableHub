@@ -4,11 +4,15 @@ PortableHub - FastAPI 后端主服务
 """
 import asyncio
 from contextlib import asynccontextmanager
+import ctypes
 import hashlib
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import time
+import uuid
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -23,7 +27,14 @@ from PIL import Image
 from pydantic import BaseModel
 
 from ai_helper import build_ai_prompt, extract_ai_fields
-from catalog_data import APP_CONFIG_PATH, AUTO_UPDATE_PATH, CATALOG_PATH, get_categories
+from catalog_data import (
+    APP_CONFIG_PATH,
+    AUTO_UPDATE_PATH,
+    CATALOG_PATH,
+    LAUNCHER_ACTIONS_PATH,
+    get_categories,
+    get_launcher_actions,
+)
 from installer import find_auto_update_recipe, run_auto_update
 from scanner import (
     APPS_ROOT,
@@ -156,6 +167,26 @@ class VtRecordPayload(BaseModel):
     total_engines: int = 72
 
 
+class LauncherActionPayload(BaseModel):
+    name: str
+    subtitle: str = ""
+    icon: str = "⚡"
+    type: str = "command"  # command | url | copy
+    executable: str = ""
+    args: str = ""
+    cwd: str = "{dir}"
+    url: str = ""
+    text: str = ""
+    run_as_admin: bool = False
+    terminal: bool = False
+    only_when: str = "always"  # always | has_exe | has_homepage | has_repo
+    keywords: List[str] = []
+
+
+class RunActionPayload(BaseModel):
+    action_id: str
+
+
 def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
     """Attach live external auto-update recipe flags without mutating saved DB."""
     out = dict(app_item)
@@ -234,13 +265,38 @@ async def dev_version():
         "html": _asset_mtime(STATIC_DIR / "index.html"),
         "css": _asset_mtime(STATIC_DIR / "styles.css"),
         "js": _asset_mtime(STATIC_DIR / "app.js"),
-        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}",
+        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}:{_asset_mtime(LAUNCHER_ACTIONS_PATH)}",
     }
 
 
 @app.get("/api/health")
 async def health():
     return {"ok": True, "app": "PortableHub", "root": str(APPS_ROOT), "boot_id": SERVER_BOOT_ID}
+
+
+def _merged_launcher_actions(db: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Merge external config/launcher_actions.json with user-created actions in apps_db.json."""
+    cfg_actions = get_launcher_actions()
+    user_actions = db.get("launcher_actions", [])
+    if not isinstance(user_actions, list):
+        user_actions = []
+
+    out: List[Dict[str, Any]] = []
+    seen_ids: set = set()
+    # User actions appear first (or override matching config id)
+    for act in user_actions:
+        if isinstance(act, dict) and act.get("id"):
+            entry = dict(act)
+            entry["source"] = "user"
+            out.append(entry)
+            seen_ids.add(entry["id"])
+    for act in cfg_actions:
+        if act["id"] not in seen_ids:
+            entry = dict(act)
+            entry["source"] = "config"
+            out.append(entry)
+            seen_ids.add(entry["id"])
+    return out
 
 
 @app.get("/api/apps")
@@ -254,12 +310,14 @@ async def get_apps():
         "theme": settings.get("theme", "cyber"),
         "has_github_token": bool(settings.get("github_token")),
         "has_vt_api_key": bool(settings.get("virustotal_api_key")),
+        "has_doublecmd": _find_doublecmd(db) is not None,
     }
     return {
         "categories": get_categories(),
         "apps": apps_list,
         "stats": _compute_stats(db),
         "settings": safe_settings,
+        "launcher_actions": _merged_launcher_actions(db),
         "tasks": TASK_STATE,
     }
 
@@ -350,7 +408,7 @@ def _find_doublecmd(db: Dict[str, Any]) -> Optional[Path]:
 
 
 @app.post("/api/apps/{folder}/open-folder")
-async def open_app_folder(folder: str):
+async def open_app_folder(folder: str, opener: str = "auto"):
     db = load_saved_db()
     item = db.get("apps", {}).get(folder)
     if not item:
@@ -358,20 +416,30 @@ async def open_app_folder(folder: str):
     target = Path(item["path"])
     if not target.exists():
         raise HTTPException(status_code=404, detail="路径不存在")
+    exe_str = item.get("exe_path") or ""
+    exe_file = Path(exe_str) if exe_str and Path(exe_str).is_file() else None
+    mode = (opener or "auto").strip().lower()
     try:
-        dc_exe = _find_doublecmd(db)
-        if dc_exe:
-            open_dir = target.parent if target.is_file() else target
-            subprocess.Popen(
-                [str(dc_exe), "-C", "-T", str(open_dir)],
-                cwd=str(dc_exe.parent),
-            )
-            return {"ok": True, "opener": "doublecmd"}
+        if mode in ("auto", "doublecmd"):
+            dc_exe = _find_doublecmd(db)
+            if dc_exe:
+                open_dir = target.parent if target.is_file() else target
+                subprocess.Popen(
+                    [str(dc_exe), "-C", "-T", str(open_dir)],
+                    cwd=str(dc_exe.parent),
+                )
+                return {"ok": True, "opener": "doublecmd"}
+            if mode == "doublecmd":
+                raise HTTPException(status_code=400, detail="未在本机找到 Double Commander (doublecmd.exe)")
 
-        if target.is_file():
+        if exe_file:
+            subprocess.Popen(["explorer", f"/select,{exe_file}"])
+        elif target.is_file():
             subprocess.Popen(["explorer", f"/select,{target}"])
         else:
             os.startfile(str(target))
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"打开目录失败: {e}")
     return {"ok": True, "opener": "explorer"}
@@ -970,6 +1038,213 @@ async def update_settings(payload: SettingsPayload):
                 "has_vt_api_key": bool(settings.get("virustotal_api_key")),
             },
         }
+
+
+def _build_action_vars(item: Dict[str, Any]) -> Dict[str, str]:
+    raw_path = Path(item.get("path") or "")
+    dir_path = raw_path.parent if raw_path.is_file() else raw_path
+    exe_str = item.get("exe_path") or ""
+    exe_name = Path(exe_str).name if exe_str else ""
+    return {
+        "exe": exe_str,
+        "exe_name": exe_name,
+        "dir": str(dir_path),
+        "path": str(raw_path),
+        "folder": str(item.get("folder") or ""),
+        "name": str(item.get("name") or item.get("folder") or ""),
+        "version": str(item.get("local_version") or ""),
+        "homepage": str(item.get("homepage") or item.get("repo_url") or ""),
+        "repo_url": str(item.get("repo_url") or item.get("homepage") or ""),
+    }
+
+
+def _render_action_template(tpl: str, mapping: Dict[str, str]) -> str:
+    if not tpl:
+        return ""
+    return re.sub(r"\{([a-z_]+)\}", lambda m: mapping.get(m.group(1), m.group(0)), tpl)
+
+
+def _split_win_args(args_str: str) -> List[str]:
+    if not args_str or not args_str.strip():
+        return []
+    try:
+        tokens = shlex.split(args_str, posix=False)
+    except ValueError:
+        tokens = args_str.split()
+    cleaned: List[str] = []
+    for tok in tokens:
+        if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'"):
+            cleaned.append(tok[1:-1])
+        else:
+            cleaned.append(tok)
+    return cleaned
+
+
+@app.get("/api/launcher/actions")
+async def list_launcher_actions():
+    db = load_saved_db()
+    return {"ok": True, "actions": _merged_launcher_actions(db)}
+
+
+@app.post("/api/launcher/actions")
+async def create_launcher_action(payload: LauncherActionPayload):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Action 名称不能为空")
+    atype = payload.type.strip().lower()
+    if atype not in ("command", "url", "copy"):
+        raise HTTPException(status_code=400, detail="Action 类型仅支持 command / url / copy")
+    if atype == "command" and not payload.executable.strip():
+        raise HTTPException(status_code=400, detail="命令类型必须填写可执行程序 (executable)")
+    if atype == "url" and not payload.url.strip():
+        raise HTTPException(status_code=400, detail="网页类型必须填写 URL 模板")
+    if atype == "copy" and not payload.text.strip():
+        raise HTTPException(status_code=400, detail="复制类型必须填写文本模板")
+
+    action_id = f"custom_{uuid.uuid4().hex[:8]}"
+    entry = {
+        "id": action_id,
+        "name": name,
+        "subtitle": payload.subtitle.strip(),
+        "icon": (payload.icon or "⚡").strip()[:4] or "⚡",
+        "type": atype,
+        "executable": payload.executable.strip(),
+        "args": payload.args.strip(),
+        "cwd": payload.cwd.strip() or "{dir}",
+        "url": payload.url.strip(),
+        "text": payload.text.strip(),
+        "run_as_admin": bool(payload.run_as_admin),
+        "terminal": bool(payload.terminal),
+        "only_when": payload.only_when if payload.only_when in ("always", "has_exe", "has_homepage", "has_repo") else "always",
+        "keywords": [k.strip() for k in payload.keywords if k and k.strip()],
+    }
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        lst = db.setdefault("launcher_actions", [])
+        if not isinstance(lst, list):
+            lst = []
+            db["launcher_actions"] = lst
+        lst.append(entry)
+        save_db(db)
+        return {"ok": True, "action": {**entry, "source": "user"}, "actions": _merged_launcher_actions(db)}
+
+
+@app.put("/api/launcher/actions/{action_id}")
+async def update_launcher_action(action_id: str, payload: LauncherActionPayload):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Action 名称不能为空")
+    atype = payload.type.strip().lower()
+    if atype not in ("command", "url", "copy"):
+        raise HTTPException(status_code=400, detail="Action 类型仅支持 command / url / copy")
+
+    entry = {
+        "id": action_id,
+        "name": name,
+        "subtitle": payload.subtitle.strip(),
+        "icon": (payload.icon or "⚡").strip()[:4] or "⚡",
+        "type": atype,
+        "executable": payload.executable.strip(),
+        "args": payload.args.strip(),
+        "cwd": payload.cwd.strip() or "{dir}",
+        "url": payload.url.strip(),
+        "text": payload.text.strip(),
+        "run_as_admin": bool(payload.run_as_admin),
+        "terminal": bool(payload.terminal),
+        "only_when": payload.only_when if payload.only_when in ("always", "has_exe", "has_homepage", "has_repo") else "always",
+        "keywords": [k.strip() for k in payload.keywords if k and k.strip()],
+    }
+
+    async with _DB_LOCK:
+        db = load_saved_db()
+        lst = db.setdefault("launcher_actions", [])
+        if not isinstance(lst, list):
+            lst = []
+            db["launcher_actions"] = lst
+        idx = next((i for i, a in enumerate(lst) if isinstance(a, dict) and a.get("id") == action_id), -1)
+        if idx >= 0:
+            lst[idx] = entry
+        else:
+            lst.append(entry)
+        save_db(db)
+        return {"ok": True, "action": {**entry, "source": "user"}, "actions": _merged_launcher_actions(db)}
+
+
+@app.delete("/api/launcher/actions/{action_id}")
+async def delete_launcher_action(action_id: str):
+    async with _DB_LOCK:
+        db = load_saved_db()
+        lst = db.get("launcher_actions", [])
+        if not isinstance(lst, list):
+            lst = []
+        new_lst = [a for a in lst if not (isinstance(a, dict) and a.get("id") == action_id)]
+        if len(new_lst) == len(lst):
+            raise HTTPException(status_code=404, detail="仅支持删除用户自定义的 Action（内置模板请在 config/launcher_actions.json 中修改）")
+        db["launcher_actions"] = new_lst
+        save_db(db)
+        return {"ok": True, "actions": _merged_launcher_actions(db)}
+
+
+@app.post("/api/apps/{folder}/run-action")
+async def run_custom_launcher_action(folder: str, payload: RunActionPayload):
+    db = load_saved_db()
+    item = db.get("apps", {}).get(folder)
+    if not item:
+        raise HTTPException(status_code=404, detail="未找到该应用程序")
+
+    actions = _merged_launcher_actions(db)
+    action = next((a for a in actions if a.get("id") == payload.action_id), None)
+    if not action:
+        raise HTTPException(status_code=404, detail=f"未找到 Action: {payload.action_id}")
+
+    mapping = _build_action_vars(item)
+    atype = (action.get("type") or "command").lower()
+
+    if atype == "url":
+        resolved_url = _render_action_template(action.get("url", ""), mapping).strip()
+        if not resolved_url:
+            raise HTTPException(status_code=400, detail="该应用缺少对应的 URL 字段")
+        return {"ok": True, "type": "url", "url": resolved_url, "message": f"正在打开 {resolved_url}"}
+
+    if atype == "copy":
+        resolved_text = _render_action_template(action.get("text", ""), mapping)
+        return {"ok": True, "type": "copy", "text": resolved_text, "message": "已复制到剪贴板"}
+
+    # Command execution
+    exe_str = _render_action_template(action.get("executable", ""), mapping).strip()
+    if not exe_str:
+        raise HTTPException(status_code=400, detail="该应用未配置可执行文件，无法执行此命令")
+    args_str = _render_action_template(action.get("args", ""), mapping).strip()
+    cwd_str = _render_action_template(action.get("cwd", "{dir}"), mapping).strip() or mapping["dir"]
+    cwd_path = Path(cwd_str)
+    cwd_final = str(cwd_path) if cwd_path.is_dir() else (mapping["dir"] if Path(mapping["dir"]).is_dir() else None)
+
+    resolved_exe = exe_str
+    if not Path(exe_str).is_file():
+        found_exe = shutil.which(exe_str)
+        if found_exe:
+            resolved_exe = found_exe
+
+    try:
+        if action.get("run_as_admin"):
+            res = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", resolved_exe, args_str or None, cwd_final, 1
+            )
+            if int(res) <= 32:
+                raise RuntimeError(f"提权启动被取消或失败 (code={res})")
+        else:
+            parsed_args = _split_win_args(args_str)
+            if Path(resolved_exe).suffix.lower() in (".bat", ".cmd"):
+                argv = ["cmd.exe", "/c", resolved_exe] + parsed_args
+            else:
+                argv = [resolved_exe] + parsed_args
+            creationflags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if action.get("terminal") else 0
+            subprocess.Popen(argv, cwd=cwd_final, creationflags=creationflags)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"执行 Action 失败: {e}")
+
+    return {"ok": True, "type": "command", "message": f"已执行: {action.get('name', payload.action_id)}"}
 
 
 def _run_with_hot_reload() -> None:

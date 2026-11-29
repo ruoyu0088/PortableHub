@@ -5,8 +5,9 @@
 const STATE = {
   apps: [],
   categories: [],
+  launcherActions: [],
   stats: {},
-  settings: { theme: "cyber", has_github_token: false },
+  settings: { theme: "cyber", has_github_token: false, has_doublecmd: false },
   category: "all",
   status: "all",
   sort: "default",
@@ -77,6 +78,7 @@ async function loadData(silent = false) {
     const data = await api("/api/apps");
     STATE.apps = data.apps || [];
     STATE.categories = data.categories || [];
+    STATE.launcherActions = data.launcher_actions || [];
     STATE.stats = data.stats || {};
     STATE.settings = data.settings || STATE.settings;
 
@@ -525,9 +527,13 @@ async function launchApp(folder) {
   }
 }
 
-async function openFolder(folder) {
+async function openFolder(folder, opener = "auto") {
   try {
-    await api(`/api/apps/${encodeURIComponent(folder)}/open-folder`, { method: "POST" });
+    const q = opener && opener !== "auto" ? `?opener=${encodeURIComponent(opener)}` : "";
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/open-folder${q}`, { method: "POST" });
+    if (opener === "doublecmd") showToast(`已通过 Double Commander 打开 ${folder}`, "success");
+    else if (opener === "explorer") showToast(`已通过资源管理器打开 ${folder}`, "success");
+    return res;
   } catch (e) {
     showToast(e.message, "error");
   }
@@ -1628,6 +1634,22 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.addEventListener("keydown", (e) => {
+    const launcherOpen = !document.getElementById("launcherOverlay").classList.contains("hidden");
+
+    // Global Flow Launcher trigger: Ctrl+K or Alt+K (works anywhere except inside edit/ai/settings modals)
+    if ((e.ctrlKey || e.metaKey || e.altKey) && e.key.toLowerCase() === "k" && !e.shiftKey) {
+      if (_isEditingModalOpen()) return;
+      e.preventDefault();
+      if (launcherOpen) closeLauncher();
+      else openLauncher();
+      return;
+    }
+
+    if (launcherOpen) {
+      handleLauncherGlobalKeydown(e);
+      return;
+    }
+
     if (e.key === "Escape") {
       if (!document.getElementById("lightbox").classList.contains("hidden")) {
         closeLightbox();
@@ -1643,13 +1665,14 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    if ((e.key === "/" || (e.ctrlKey && e.key.toLowerCase() === "k")) && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+    if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
       e.preventDefault();
       searchInput.focus();
       searchInput.select();
     }
   });
 
+  initLauncherEvents();
   loadData();
   startLiveHotReloadWatcher();
 });
@@ -1661,7 +1684,8 @@ function _isEditingModalOpen() {
   return (
     !document.getElementById("editModal").classList.contains("hidden") ||
     !document.getElementById("aiModal").classList.contains("hidden") ||
-    !document.getElementById("settingsModal").classList.contains("hidden")
+    !document.getElementById("settingsModal").classList.contains("hidden") ||
+    !document.getElementById("launcherManageView").classList.contains("hidden")
   );
 }
 
@@ -1704,4 +1728,1033 @@ function startLiveHotReloadWatcher() {
     }
   };
   setInterval(check, 2500);
+}
+
+
+/* ==========================================================================
+   Flow Launcher Style Quick Command Palette & Custom Actions
+   ========================================================================== */
+const LAUNCHER = {
+  mode: "apps", // "apps" | "actions" | "manage"
+  query: "",
+  savedAppQuery: "",
+  selectedIdx: 0,
+  selectedApp: null,
+  results: [],
+  actionsList: [],
+  lastFocusedFieldId: "laExecutable",
+  isComposing: false,
+};
+
+function initLauncherEvents() {
+  const input = document.getElementById("launcherInput");
+  if (!input) return;
+
+  input.addEventListener("compositionstart", () => {
+    LAUNCHER.isComposing = true;
+  });
+  input.addEventListener("compositionend", () => {
+    LAUNCHER.isComposing = false;
+    LAUNCHER.query = input.value;
+    LAUNCHER.selectedIdx = 0;
+    renderLauncherView();
+  });
+  input.addEventListener("input", () => {
+    if (LAUNCHER.isComposing) return;
+    LAUNCHER.query = input.value;
+    LAUNCHER.selectedIdx = 0;
+    renderLauncherView();
+  });
+
+  // Track last focused input inside custom action form for clickable {var} insertion
+  ["laExecutable", "laArgs", "laCwd", "laUrl", "laText", "laSubtitle"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("focus", () => {
+        LAUNCHER.lastFocusedFieldId = id;
+      });
+    }
+  });
+}
+
+function openLauncher(initialQuery = "") {
+  const overlay = document.getElementById("launcherOverlay");
+  const input = document.getElementById("launcherInput");
+  LAUNCHER.mode = "apps";
+  LAUNCHER.selectedApp = null;
+  LAUNCHER.query = initialQuery;
+  LAUNCHER.savedAppQuery = initialQuery;
+  LAUNCHER.selectedIdx = 0;
+
+  overlay.classList.remove("hidden");
+  document.getElementById("launcherManageView").classList.add("hidden");
+  document.getElementById("launcherListView").classList.remove("hidden");
+  document.getElementById("btnLauncherManageActions").classList.remove("active");
+  document.getElementById("launcherAppChip").classList.add("hidden");
+  document.getElementById("launcherLead").classList.remove("hidden");
+
+  input.value = initialQuery;
+  input.disabled = false;
+  input.placeholder = "输入应用名 / 缩写 / EXE 快速启动… (Enter 直接运行，Tab 展开操作)";
+
+  renderLauncherView();
+  requestAnimationFrame(() => {
+    input.focus();
+    input.select();
+  });
+}
+
+function closeLauncher() {
+  document.getElementById("launcherOverlay").classList.add("hidden");
+  LAUNCHER.mode = "apps";
+  LAUNCHER.selectedApp = null;
+}
+
+function closeLauncherOnBackdrop(e) {
+  if (e.target.id === "launcherOverlay") closeLauncher();
+}
+
+function enterLauncherActionMode(app) {
+  if (!app) return;
+  const input = document.getElementById("launcherInput");
+  LAUNCHER.savedAppQuery = LAUNCHER.query;
+  LAUNCHER.mode = "actions";
+  LAUNCHER.selectedApp = app;
+  LAUNCHER.query = "";
+  LAUNCHER.selectedIdx = 0;
+
+  document.getElementById("launcherManageView").classList.add("hidden");
+  document.getElementById("launcherListView").classList.remove("hidden");
+  document.getElementById("btnLauncherManageActions").classList.remove("active");
+
+  const chip = document.getElementById("launcherAppChip");
+  const chipIcon = document.getElementById("launcherChipIcon");
+  const chipName = document.getElementById("launcherChipName");
+  chipIcon.innerHTML = app.icon_url
+    ? `<img src="${esc(app.icon_url)}" alt="" />`
+    : `<span>${esc((app.name || "?")[0].toUpperCase())}</span>`;
+  chipName.textContent = app.name || app.folder;
+  chip.classList.remove("hidden");
+  document.getElementById("launcherLead").classList.add("hidden");
+
+  input.disabled = false;
+  input.value = "";
+  input.placeholder = "筛选操作 (如 dc / explorer / 更新 / 自动更新 / admin)… (Backspace 返回)";
+  renderLauncherView();
+  requestAnimationFrame(() => input.focus());
+}
+
+function exitLauncherActionMode() {
+  const input = document.getElementById("launcherInput");
+  LAUNCHER.mode = "apps";
+  LAUNCHER.selectedApp = null;
+  LAUNCHER.query = LAUNCHER.savedAppQuery || "";
+  LAUNCHER.selectedIdx = 0;
+
+  document.getElementById("launcherAppChip").classList.add("hidden");
+  document.getElementById("launcherLead").classList.remove("hidden");
+  document.getElementById("launcherManageView").classList.add("hidden");
+  document.getElementById("launcherListView").classList.remove("hidden");
+  document.getElementById("btnLauncherManageActions").classList.remove("active");
+
+  input.disabled = false;
+  input.value = LAUNCHER.query;
+  input.placeholder = "输入应用名 / 缩写 / EXE 快速启动… (Enter 直接运行，Tab 展开操作)";
+  renderLauncherView();
+  requestAnimationFrame(() => {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+
+function toggleLauncherManageView(forceState = null) {
+  const toManage = forceState !== null ? forceState : LAUNCHER.mode !== "manage";
+  const manageEl = document.getElementById("launcherManageView");
+  const listEl = document.getElementById("launcherListView");
+  const btn = document.getElementById("btnLauncherManageActions");
+  const input = document.getElementById("launcherInput");
+
+  if (toManage) {
+    LAUNCHER.mode = "manage";
+    manageEl.classList.remove("hidden");
+    listEl.classList.add("hidden");
+    btn.classList.add("active");
+    input.disabled = true;
+    renderExistingLauncherActions();
+    renderLauncherFooter();
+  } else {
+    if (LAUNCHER.selectedApp) {
+      enterLauncherActionMode(LAUNCHER.selectedApp);
+    } else {
+      exitLauncherActionMode();
+    }
+  }
+}
+
+// ---------- Fuzzy & Acronym Scoring (Flow Launcher style) ----------
+function _extractAcronym(text) {
+  if (!text) return "";
+  // Words split by space/dash/underscore OR CamelCase boundaries (e.g. KuroCat -> kc, ScreenToGif -> stg)
+  const parts = String(text)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s\-_.:/\\()]+/)
+    .filter(Boolean);
+  return parts.map((p) => p[0]).join("").toLowerCase();
+}
+
+function _fuzzySubseqScore(target, query) {
+  let ti = 0;
+  let qi = 0;
+  let streak = 0;
+  let score = 0;
+  let firstHit = -1;
+  while (ti < target.length && qi < query.length) {
+    if (target[ti] === query[qi]) {
+      if (firstHit < 0) firstHit = ti;
+      streak += 1;
+      score += 10 + streak * 4;
+      if (ti === 0 || /[\s\-_./\\]/.test(target[ti - 1])) score += 8;
+      qi += 1;
+    } else {
+      streak = 0;
+    }
+    ti += 1;
+  }
+  if (qi < query.length) return 0;
+  // Penalize wide gaps
+  return Math.max(1, score - Math.min(25, firstHit));
+}
+
+function scoreLauncherApp(app, rawQuery) {
+  const q = rawQuery.trim().toLowerCase();
+  const usageBoost =
+    Math.min(40, (app.launch_count || 0) * 6) +
+    (app.favorite ? 18 : 0) +
+    (app.exe_path ? 6 : 0);
+
+  if (!q) {
+    return 100 + usageBoost;
+  }
+
+  const name = (app.name || "").toLowerCase();
+  const folder = (app.folder || "").toLowerCase();
+  const exeName = (app.exe_rel || "").split(/[\\/]/).pop().toLowerCase();
+  const exeStem = exeName.replace(/\.(exe|bat|cmd)$/i, "");
+  const subtitle = (app.subtitle || "").toLowerCase();
+  const tags = (app.tags || []).join(" ").toLowerCase();
+  const members = (app.member_exes || []).join(" ").toLowerCase();
+
+  let best = 0;
+
+  // 1. Exact match
+  if (name === q || folder === q || exeStem === q) best = Math.max(best, 1000);
+
+  // 2. Prefix match (strongest practical match like Flow Launcher)
+  if (name.startsWith(q)) best = Math.max(best, 860 - Math.min(80, name.length - q.length));
+  if (exeStem && exeStem.startsWith(q)) best = Math.max(best, 840 - Math.min(80, exeStem.length - q.length));
+  if (folder.startsWith(q)) best = Math.max(best, 820 - Math.min(80, folder.length - q.length));
+
+  // 3. Acronym match (e.g., "dc" -> Double Commander, "kc" -> KuroCat, "stg" -> ScreenToGif)
+  const acName = _extractAcronym(app.name || "");
+  const acExe = _extractAcronym(exeStem);
+  if (acName && acName.startsWith(q)) best = Math.max(best, 760 - Math.min(40, acName.length - q.length));
+  if (acExe && acExe.startsWith(q)) best = Math.max(best, 740 - Math.min(40, acExe.length - q.length));
+
+  // 4. Substring match
+  const idxName = name.indexOf(q);
+  if (idxName >= 0) best = Math.max(best, 660 - Math.min(80, idxName * 4));
+  const idxExe = exeStem.indexOf(q);
+  if (idxExe >= 0) best = Math.max(best, 640 - Math.min(80, idxExe * 4));
+  const idxFolder = folder.indexOf(q);
+  if (idxFolder >= 0) best = Math.max(best, 620 - Math.min(80, idxFolder * 4));
+  if (members.includes(q)) best = Math.max(best, 560);
+  if (tags.includes(q)) best = Math.max(best, 500);
+  if (subtitle.includes(q)) best = Math.max(best, 460);
+
+  // 5. Fuzzy subsequence match
+  if (best === 0 && q.length >= 2) {
+    const fz = Math.max(
+      _fuzzySubseqScore(name, q),
+      _fuzzySubseqScore(exeStem, q),
+      _fuzzySubseqScore(folder, q)
+    );
+    if (fz > 0) best = 240 + fz;
+  }
+
+  // Multi-word space-separated query fallback
+  if (best === 0 && q.includes(" ")) {
+    const words = q.split(/\s+/).filter(Boolean);
+    const hay = `${name} ${folder} ${exeName} ${members} ${subtitle} ${tags}`;
+    if (words.every((w) => hay.includes(w))) {
+      best = 420;
+    }
+  }
+
+  if (best <= 0) return 0;
+  return best + usageBoost;
+}
+
+function highlightMatch(text, query) {
+  const safe = esc(text || "");
+  const q = (query || "").trim();
+  if (!q) return safe;
+  const lowText = String(text || "").toLowerCase();
+  const lowQ = q.toLowerCase();
+  const idx = lowText.indexOf(lowQ);
+  if (idx >= 0) {
+    return (
+      esc(text.slice(0, idx)) +
+      `<mark>${esc(text.slice(idx, idx + q.length))}</mark>` +
+      esc(text.slice(idx + q.length))
+    );
+  }
+  return safe;
+}
+
+function _renderTemplatePreview(tpl, app) {
+  if (!tpl) return "";
+  const exePath = app.exe_path || "";
+  const exeName = exePath ? exePath.split(/[\\/]/).pop() : "";
+  const dir = app.path || "";
+  const vars = {
+    exe: exePath,
+    exe_name: exeName,
+    dir,
+    path: dir,
+    folder: app.folder || "",
+    name: app.name || app.folder || "",
+    version: app.local_version || "",
+    homepage: app.homepage || app.repo_url || "",
+    repo_url: app.repo_url || app.homepage || "",
+  };
+  return String(tpl).replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+}
+
+function buildActionsForApp(app) {
+  const actions = [];
+  const hasExe = Boolean(app.exe_path);
+  const hasHomepage = Boolean(app.homepage || app.repo_url);
+  const hasRepo = Boolean(app.repo_url || app.homepage);
+
+  // Built-in core actions
+  actions.push({
+    id: "__builtin_launch",
+    builtin: true,
+    icon: "▶",
+    name: `运行 ${app.name}`,
+    subtitle: app.exe_rel ? `启动 ${app.exe_rel}` : "直接运行主程序",
+    shortcut: "Enter",
+    keywords: ["run", "launch", "start", "open", "exec", "运行", "启动", "打开"],
+    disabled: !hasExe,
+    exec: () => {
+      closeLauncher();
+      launchApp(app.folder);
+    },
+  });
+
+  actions.push({
+    id: "__builtin_open_dc",
+    builtin: true,
+    icon: "📂",
+    name: "用 Double Commander 打开目录",
+    subtitle: app.path,
+    shortcut: "Ctrl+Enter",
+    keywords: ["dc", "double", "doublecmd", "commander", "dir", "folder", "目录", "位置"],
+    exec: () => {
+      closeLauncher();
+      openFolder(app.folder, "doublecmd");
+    },
+  });
+
+  actions.push({
+    id: "__builtin_open_explorer",
+    builtin: true,
+    icon: "🗂️",
+    name: "用系统资源管理器打开位置",
+    subtitle: app.exe_path ? `在资源管理器中定位 ${app.exe_rel || app.folder}` : app.path,
+    shortcut: "Ctrl+Shift+Enter",
+    keywords: ["explorer", "exp", "win", "folder", "dir", "reveal", "资源管理器", "位置", "目录"],
+    exec: () => {
+      closeLauncher();
+      openFolder(app.folder, "explorer");
+    },
+  });
+
+  actions.push({
+    id: "__builtin_check_update",
+    builtin: true,
+    icon: "🔄",
+    name: "检查最新版本",
+    subtitle: app.local_version ? `当前本地版本 v${app.local_version}` : "检测线上最新版本号",
+    shortcut: "Ctrl+U",
+    keywords: ["check", "update", "version", "ver", "检查", "更新", "版本"],
+    exec: () => {
+      closeLauncher();
+      checkSingleUpdate(app.folder);
+    },
+  });
+
+  if (app.auto_update_supported) {
+    const isHot = app.update_status === "update_available";
+    actions.push({
+      id: "__builtin_auto_update",
+      builtin: true,
+      icon: "⚡",
+      name: isHot ? `一键自动更新到 v${app.latest_version}` : "一键自动更新",
+      subtitle: app.auto_update_notes || "安全下载替换，自动保护本地配置与失败回滚",
+      badge: isHot ? "NEW" : "AUTO",
+      badgeClass: isHot ? "hot" : "auto",
+      shortcut: "Ctrl+Shift+U",
+      keywords: ["auto", "upgrade", "update", "install", "自动更新", "升级", "更新"],
+      exec: () => {
+        closeLauncher();
+        triggerAutoUpdate(app.folder);
+      },
+    });
+  }
+
+  actions.push({
+    id: "__builtin_vt_scan",
+    builtin: true,
+    icon: "🛡️",
+    name: "本机安全查杀 (Windows Defender + 签名)",
+    subtitle: "零配额离线查杀与数字签名校验",
+    keywords: ["vt", "virus", "scan", "defender", "security", "安全", "查杀", "杀毒"],
+    disabled: !hasExe,
+    exec: () => {
+      closeLauncher();
+      runVtScan(app.folder, null, "local");
+    },
+  });
+
+  actions.push({
+    id: "__builtin_copy_path",
+    builtin: true,
+    icon: "📋",
+    name: hasExe ? "复制主程序完整路径" : "复制目录路径",
+    subtitle: app.exe_path || app.path,
+    keywords: ["copy", "path", "clipboard", "exe", "复制", "路径"],
+    exec: async () => {
+      const target = app.exe_path || app.path || "";
+      try {
+        await navigator.clipboard.writeText(target);
+        showToast(`已复制路径: ${target}`, "success");
+      } catch {
+        showToast("剪贴板复制失败", "error");
+      }
+      closeLauncher();
+    },
+  });
+
+  actions.push({
+    id: "__builtin_detail",
+    builtin: true,
+    icon: "🔎",
+    name: "打开应用详情与编辑页",
+    subtitle: "查看截图、更新日志、编辑元信息或 AI 补全",
+    keywords: ["detail", "info", "edit", "详情", "编辑"],
+    exec: () => {
+      closeLauncher();
+      openDetailModal(app.folder);
+    },
+  });
+
+  // Custom & config actions
+  for (const act of STATE.launcherActions || []) {
+    const cond = act.only_when || "always";
+    if (cond === "has_exe" && !hasExe) continue;
+    if (cond === "has_homepage" && !hasHomepage) continue;
+    if (cond === "has_repo" && !hasRepo) continue;
+
+    actions.push({
+      id: act.id,
+      builtin: false,
+      source: act.source || "user",
+      icon: act.icon || "⚡",
+      name: act.name,
+      subtitle: _renderTemplatePreview(
+        act.subtitle || (act.type === "url" ? act.url : act.type === "copy" ? act.text : `${act.executable} ${act.args || ""}`),
+        app
+      ),
+      badge: act.source === "user" ? "自定义" : "扩展",
+      badgeClass: "custom",
+      keywords: [...(act.keywords || []), act.type || "", act.executable || ""],
+      exec: () => executeCustomLauncherAction(app, act),
+    });
+  }
+
+  // Always offer quick jump to add custom action
+  actions.push({
+    id: "__builtin_add_action",
+    builtin: true,
+    icon: "➕",
+    name: "添加 / 管理自定义 Action…",
+    subtitle: "自定义命令、脚本、网页链接或复制模板",
+    keywords: ["add", "new", "custom", "action", "manage", "添加", "新增", "自定义"],
+    exec: () => {
+      toggleLauncherManageView(true);
+    },
+  });
+
+  return actions;
+}
+
+async function executeCustomLauncherAction(app, act) {
+  closeLauncher();
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(app.folder)}/run-action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action_id: act.id }),
+    });
+    if (res.type === "url" && res.url) {
+      window.open(res.url, "_blank", "noopener");
+      showToast(`已打开: ${act.name}`, "success");
+    } else if (res.type === "copy" && res.text !== undefined) {
+      await navigator.clipboard.writeText(res.text);
+      showToast(`已复制: ${res.text}`, "success");
+    } else {
+      showToast(res.message || `已执行: ${act.name}`, "success");
+    }
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+function renderLauncherView() {
+  if (LAUNCHER.mode === "manage") {
+    renderLauncherFooter();
+    return;
+  }
+
+  const listEl = document.getElementById("launcherList");
+  const q = LAUNCHER.query.trim();
+
+  if (LAUNCHER.mode === "apps") {
+    const scored = [];
+    for (const app of STATE.apps) {
+      const s = scoreLauncherApp(app, q);
+      if (s > 0) scored.push({ app, score: s });
+    }
+    scored.sort((a, b) => b.score - a.score || (a.app.name || "").localeCompare(b.app.name || "", "zh-CN"));
+    LAUNCHER.results = scored.slice(0, 24).map((x) => x.app);
+
+    if (LAUNCHER.selectedIdx >= LAUNCHER.results.length) {
+      LAUNCHER.selectedIdx = Math.max(0, LAUNCHER.results.length - 1);
+    }
+
+    if (!LAUNCHER.results.length) {
+      listEl.innerHTML = `<div class="launcher-empty">未找到匹配「${esc(q)}」的应用，试试输入首字母缩写或程序名</div>`;
+      renderLauncherFooter();
+      return;
+    }
+
+    listEl.innerHTML = LAUNCHER.results
+      .map((app, idx) => {
+        const selected = idx === LAUNCHER.selectedIdx ? "selected" : "";
+        const iconHtml = app.icon_url
+          ? `<img src="${esc(app.icon_url)}" alt="" />`
+          : `<span>${esc((app.name || "?")[0].toUpperCase())}</span>`;
+        const verTag = app.local_version ? `<span class="launcher-mini-tag">v${esc(app.local_version)}</span>` : "";
+        const updTag =
+          app.update_status === "update_available"
+            ? `<span class="launcher-mini-tag hot">NEW v${esc(app.latest_version)}</span>`
+            : "";
+        const autoTag = app.auto_update_supported
+          ? `<span class="launcher-mini-tag auto" title="支持一键自动更新">⚡</span>`
+          : "";
+        const subParts = [app.exe_rel || app.folder, app.subtitle].filter(Boolean).join(" · ");
+        const rankHint = idx < 9 ? `<span class="launcher-kbd-hint">${idx === 0 ? "↵" : `Alt+${idx + 1}`}</span>` : "";
+
+        return `
+          <div class="launcher-row ${selected}"
+               data-lidx="${idx}"
+               onclick="onLauncherAppRowClick(event, ${idx})"
+               oncontextmenu="onLauncherAppRowContext(event, ${idx})"
+               onmousemove="onLauncherRowHover(${idx})">
+            <div class="launcher-row-icon">${iconHtml}</div>
+            <div class="launcher-row-main">
+              <div class="launcher-row-title-line">
+                <span class="launcher-row-title">${highlightMatch(app.name, q)}</span>
+                ${verTag}${updTag}${autoTag}
+              </div>
+              <div class="launcher-row-sub">${esc(subParts)}</div>
+            </div>
+            <div class="launcher-row-right">
+              <button type="button" class="launcher-quick-btn" title="Double Commander 打开目录 (Ctrl+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'dc')">DC</button>
+              <button type="button" class="launcher-quick-btn" title="系统资源管理器打开位置 (Ctrl+Shift+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'explorer')">📁</button>
+              <button type="button" class="launcher-quick-btn" title="展开全部操作菜单 (Tab / 右键)" onclick="event.stopPropagation(); enterLauncherActionMode(LAUNCHER.results[${idx}])">⋯</button>
+              ${rankHint}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  } else if (LAUNCHER.mode === "actions" && LAUNCHER.selectedApp) {
+    const allActions = buildActionsForApp(LAUNCHER.selectedApp);
+    const lowQ = q.toLowerCase();
+    LAUNCHER.actionsList = !lowQ
+      ? allActions
+      : allActions.filter((act) => {
+          const hay = [act.name, act.subtitle, ...(act.keywords || [])].join(" ").toLowerCase();
+          return hay.includes(lowQ) || _fuzzySubseqScore(hay, lowQ) > 0;
+        });
+
+    if (LAUNCHER.selectedIdx >= LAUNCHER.actionsList.length) {
+      LAUNCHER.selectedIdx = Math.max(0, LAUNCHER.actionsList.length - 1);
+    }
+
+    if (!LAUNCHER.actionsList.length) {
+      listEl.innerHTML = `<div class="launcher-empty">没有匹配「${esc(q)}」的操作</div>`;
+      renderLauncherFooter();
+      return;
+    }
+
+    listEl.innerHTML = LAUNCHER.actionsList
+      .map((act, idx) => {
+        const selected = idx === LAUNCHER.selectedIdx ? "selected" : "";
+        const badgeHtml = act.badge
+          ? `<span class="launcher-mini-tag ${esc(act.badgeClass || "")}">${esc(act.badge)}</span>`
+          : "";
+        const hint = act.shortcut
+          ? `<span class="launcher-kbd-hint">${esc(act.shortcut)}</span>`
+          : idx < 9
+            ? `<span class="launcher-kbd-hint">Alt+${idx + 1}</span>`
+            : "";
+        return `
+          <div class="launcher-row ${selected}"
+               data-lidx="${idx}"
+               style="${act.disabled ? "opacity:0.48" : ""}"
+               onclick="executeLauncherActionAt(${idx})"
+               onmousemove="onLauncherRowHover(${idx})">
+            <div class="launcher-row-icon"><span>${esc(act.icon || "⚡")}</span></div>
+            <div class="launcher-row-main">
+              <div class="launcher-row-title-line">
+                <span class="launcher-row-title">${highlightMatch(act.name, q)}</span>
+                ${badgeHtml}
+              </div>
+              <div class="launcher-row-sub">${esc(act.subtitle || "")}</div>
+            </div>
+            <div class="launcher-row-right">${hint}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  renderLauncherFooter();
+  scrollLauncherSelectedIntoView();
+}
+
+function renderLauncherFooter() {
+  const footer = document.getElementById("launcherFooter");
+  if (!footer) return;
+  if (LAUNCHER.mode === "apps") {
+    footer.innerHTML = `
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item"><kbd>Enter</kbd> 运行首项</span>
+        <span class="launcher-hint-item"><kbd>↑↓</kbd> 选择</span>
+        <span class="launcher-hint-item"><kbd>Tab</kbd> / <kbd>⇧Enter</kbd> 操作菜单</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+↵</kbd> DC目录</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+⇧↵</kbd> 资源管理器</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+U</kbd> 检查更新</span>
+      </div>
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item"><kbd>Alt+1~9</kbd> 直达</span>
+        <span class="launcher-hint-item"><kbd>Esc</kbd> 关闭</span>
+      </div>
+    `;
+  } else if (LAUNCHER.mode === "actions") {
+    footer.innerHTML = `
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item"><kbd>Enter</kbd> 执行操作</span>
+        <span class="launcher-hint-item"><kbd>↑↓</kbd> 选择</span>
+        <span class="launcher-hint-item"><kbd>Backspace</kbd> / <kbd>←</kbd> 返回应用列表</span>
+      </div>
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item"><kbd>Esc</kbd> 返回</span>
+      </div>
+    `;
+  } else {
+    footer.innerHTML = `
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item">内置模板存放于 <code>config/launcher_actions.json</code>，自定义 Action 保存在本机 <code>apps_db.json</code></span>
+      </div>
+      <div class="launcher-hints-group">
+        <span class="launcher-hint-item"><kbd>Esc</kbd> 返回</span>
+      </div>
+    `;
+  }
+}
+
+function scrollLauncherSelectedIntoView() {
+  const row = document.querySelector(`#launcherList .launcher-row[data-lidx="${LAUNCHER.selectedIdx}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
+}
+
+function _updateLauncherSelectionClass(newIdx) {
+  const listEl = document.getElementById("launcherList");
+  const prev = listEl.querySelector(".launcher-row.selected");
+  if (prev) prev.classList.remove("selected");
+  LAUNCHER.selectedIdx = newIdx;
+  const next = listEl.querySelector(`.launcher-row[data-lidx="${newIdx}"]`);
+  if (next) next.classList.add("selected");
+}
+
+function onLauncherRowHover(idx) {
+  if (idx !== LAUNCHER.selectedIdx) {
+    _updateLauncherSelectionClass(idx);
+  }
+}
+
+function onLauncherAppRowClick(e, idx) {
+  const app = LAUNCHER.results[idx];
+  if (!app) return;
+  if (e.shiftKey) {
+    enterLauncherActionMode(app);
+    return;
+  }
+  closeLauncher();
+  if (app.exe_path) launchApp(app.folder);
+  else openFolder(app.folder, "auto");
+}
+
+function onLauncherAppRowContext(e, idx) {
+  e.preventDefault();
+  const app = LAUNCHER.results[idx];
+  if (app) enterLauncherActionMode(app);
+}
+
+function launcherQuickOp(idx, op) {
+  const app = LAUNCHER.results[idx];
+  if (!app) return;
+  closeLauncher();
+  if (op === "dc") openFolder(app.folder, "doublecmd");
+  else if (op === "explorer") openFolder(app.folder, "explorer");
+  else if (op === "check") checkSingleUpdate(app.folder);
+  else if (op === "auto") {
+    if (app.auto_update_supported) triggerAutoUpdate(app.folder);
+    else showToast(`${app.name} 暂未配置自动更新配方，已转为检查版本`, "info"), checkSingleUpdate(app.folder);
+  }
+}
+
+function executeLauncherActionAt(idx) {
+  const act = LAUNCHER.actionsList[idx];
+  if (!act) return;
+  if (act.disabled) {
+    showToast("该应用未配置可执行程序，无法执行此操作", "error");
+    return;
+  }
+  act.exec();
+}
+
+function handleLauncherGlobalKeydown(e) {
+  if (LAUNCHER.isComposing || e.isComposing || e.keyCode === 229) return;
+
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (LAUNCHER.mode === "manage") toggleLauncherManageView(false);
+    else if (LAUNCHER.mode === "actions") exitLauncherActionMode();
+    else closeLauncher();
+    return;
+  }
+
+  // In Manage mode, let normal form inputs handle typing/Enter
+  if (LAUNCHER.mode === "manage") return;
+
+  const input = document.getElementById("launcherInput");
+  const total = LAUNCHER.mode === "apps" ? LAUNCHER.results.length : LAUNCHER.actionsList.length;
+
+  // Alt+1 .. Alt+9 quick jump (Flow Launcher classic)
+  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key)) {
+    const idx = parseInt(e.key, 10) - 1;
+    if (idx < total) {
+      e.preventDefault();
+      if (LAUNCHER.mode === "apps") {
+        const app = LAUNCHER.results[idx];
+        closeLauncher();
+        if (app.exe_path) launchApp(app.folder);
+        else openFolder(app.folder, "auto");
+      } else {
+        executeLauncherActionAt(idx);
+      }
+    }
+    return;
+  }
+
+  // Up / Down navigation (also Ctrl+P / Ctrl+N)
+  if (e.key === "ArrowDown" || (e.ctrlKey && e.key.toLowerCase() === "n")) {
+    e.preventDefault();
+    if (total > 0) {
+      _updateLauncherSelectionClass((LAUNCHER.selectedIdx + 1) % total);
+      scrollLauncherSelectedIntoView();
+    }
+    return;
+  }
+  if (e.key === "ArrowUp" || (e.ctrlKey && e.key.toLowerCase() === "p")) {
+    e.preventDefault();
+    if (total > 0) {
+      _updateLauncherSelectionClass((LAUNCHER.selectedIdx - 1 + total) % total);
+      scrollLauncherSelectedIntoView();
+    }
+    return;
+  }
+
+  // Mode-specific keys
+  if (LAUNCHER.mode === "apps") {
+    const curApp = LAUNCHER.results[LAUNCHER.selectedIdx];
+
+    // Tab / Shift+Enter / ArrowRight (at end of input) -> Open Action Menu
+    if (
+      e.key === "Tab" ||
+      (e.key === "Enter" && e.shiftKey && !e.ctrlKey) ||
+      (e.key === "ArrowRight" && input.selectionStart === input.value.length && input.selectionEnd === input.value.length)
+    ) {
+      if (curApp) {
+        e.preventDefault();
+        enterLauncherActionMode(curApp);
+      }
+      return;
+    }
+
+    // Ctrl+Shift+Enter -> Windows Explorer
+    if (e.key === "Enter" && e.ctrlKey && e.shiftKey) {
+      e.preventDefault();
+      if (curApp) launcherQuickOp(LAUNCHER.selectedIdx, "explorer");
+      return;
+    }
+
+    // Ctrl+Enter -> Double Commander
+    if (e.key === "Enter" && e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      if (curApp) launcherQuickOp(LAUNCHER.selectedIdx, "dc");
+      return;
+    }
+
+    // Ctrl+U / Ctrl+Shift+U -> Check update / Auto-update
+    if (e.ctrlKey && e.key.toLowerCase() === "u") {
+      e.preventDefault();
+      if (curApp) launcherQuickOp(LAUNCHER.selectedIdx, e.shiftKey ? "auto" : "check");
+      return;
+    }
+
+    // Plain Enter -> Run the selected item (defaults to #1!)
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (curApp) {
+        closeLauncher();
+        if (curApp.exe_path) launchApp(curApp.folder);
+        else openFolder(curApp.folder, "auto");
+      }
+      return;
+    }
+  } else if (LAUNCHER.mode === "actions") {
+    // Backspace when input empty or ArrowLeft at position 0 -> back to apps
+    if (
+      (e.key === "Backspace" && input.value === "") ||
+      (e.key === "ArrowLeft" && input.selectionStart === 0 && input.selectionEnd === 0)
+    ) {
+      e.preventDefault();
+      exitLauncherActionMode();
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      executeLauncherActionAt(LAUNCHER.selectedIdx);
+      return;
+    }
+  }
+}
+
+// ---------- Custom Action Manager ----------
+function renderExistingLauncherActions() {
+  const box = document.getElementById("launcherExistingActions");
+  const list = STATE.launcherActions || [];
+  if (!list.length) {
+    box.innerHTML = `<div class="form-hint">暂无自定义 Action，可在下方添加。</div>`;
+    return;
+  }
+  box.innerHTML = list
+    .map((a) => {
+      const isUser = a.source === "user";
+      const summary =
+        a.type === "url"
+          ? a.url
+          : a.type === "copy"
+            ? `复制: ${a.text}`
+            : `${a.executable}${a.args ? " " + a.args : ""}${a.run_as_admin ? " [管理员]" : ""}`;
+      return `
+        <div class="la-item-card">
+          <div class="la-item-left">
+            <span class="la-item-icon">${esc(a.icon || "⚡")}</span>
+            <div class="la-item-info">
+              <div class="la-item-name">
+                <span>${esc(a.name)}</span>
+                <span class="launcher-mini-tag ${isUser ? "custom" : ""}">${isUser ? "自定义" : "内置模板"}</span>
+              </div>
+              <div class="la-item-cmd">${esc(summary)}</div>
+            </div>
+          </div>
+          <div class="la-item-btns">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="editLauncherAction('${esc(a.id)}')">${isUser ? "编辑" : "基于此修改"}</button>
+            ${isUser ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteCustomLauncherAction('${esc(a.id)}')">删除</button>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function onLauncherActionTypeChange() {
+  const t = document.getElementById("laType").value;
+  document.getElementById("laFieldCommand").classList.toggle("hidden", t !== "command");
+  document.getElementById("laFieldUrl").classList.toggle("hidden", t !== "url");
+  document.getElementById("laFieldCopy").classList.toggle("hidden", t !== "copy");
+}
+
+function resetLauncherActionForm() {
+  document.getElementById("laEditId").value = "";
+  document.getElementById("laFormTitle").textContent = "➕ 新增自定义 Action";
+  document.getElementById("laSubmitBtn").textContent = "保存自定义 Action";
+  document.getElementById("laName").value = "";
+  document.getElementById("laIcon").value = "⚡";
+  document.getElementById("laType").value = "command";
+  document.getElementById("laOnlyWhen").value = "always";
+  document.getElementById("laExecutable").value = "";
+  document.getElementById("laArgs").value = "";
+  document.getElementById("laCwd").value = "{dir}";
+  document.getElementById("laUrl").value = "";
+  document.getElementById("laText").value = "";
+  document.getElementById("laSubtitle").value = "";
+  document.getElementById("laKeywords").value = "";
+  document.getElementById("laRunAdmin").checked = false;
+  document.getElementById("laTerminal").checked = false;
+  onLauncherActionTypeChange();
+}
+
+function editLauncherAction(actionId) {
+  const act = (STATE.launcherActions || []).find((a) => a.id === actionId);
+  if (!act) return;
+  document.getElementById("laEditId").value = act.id;
+  document.getElementById("laFormTitle").textContent = `✏️ 编辑 Action · ${act.name}`;
+  document.getElementById("laSubmitBtn").textContent = "保存修改";
+  document.getElementById("laName").value = act.name || "";
+  document.getElementById("laIcon").value = act.icon || "⚡";
+  document.getElementById("laType").value = act.type || "command";
+  document.getElementById("laOnlyWhen").value = act.only_when || "always";
+  document.getElementById("laExecutable").value = act.executable || "";
+  document.getElementById("laArgs").value = act.args || "";
+  document.getElementById("laCwd").value = act.cwd || "{dir}";
+  document.getElementById("laUrl").value = act.url || "";
+  document.getElementById("laText").value = act.text || "";
+  document.getElementById("laSubtitle").value = act.subtitle || "";
+  document.getElementById("laKeywords").value = (act.keywords || []).join(", ");
+  document.getElementById("laRunAdmin").checked = Boolean(act.run_as_admin);
+  document.getElementById("laTerminal").checked = Boolean(act.terminal);
+  onLauncherActionTypeChange();
+  document.getElementById("laName").focus();
+}
+
+function applyLauncherActionPreset(preset) {
+  resetLauncherActionForm();
+  if (preset === "vscode") {
+    document.getElementById("laName").value = "用 VS Code 打开目录";
+    document.getElementById("laIcon").value = "📝";
+    document.getElementById("laType").value = "command";
+    document.getElementById("laExecutable").value = "code";
+    document.getElementById("laArgs").value = '"{dir}"';
+    document.getElementById("laSubtitle").value = "在 VS Code 中打开 {dir}";
+    document.getElementById("laKeywords").value = "vscode, code, edit, 编辑";
+  } else if (preset === "cmd") {
+    document.getElementById("laName").value = "在此处打开 CMD";
+    document.getElementById("laIcon").value = "⬛";
+    document.getElementById("laType").value = "command";
+    document.getElementById("laExecutable").value = "cmd.exe";
+    document.getElementById("laArgs").value = '/K cd /d "{dir}"';
+    document.getElementById("laTerminal").checked = true;
+    document.getElementById("laSubtitle").value = "在 {dir} 启动命令提示符";
+    document.getElementById("laKeywords").value = "cmd, dos, shell, 命令行";
+  } else if (preset === "google") {
+    document.getElementById("laName").value = "Google 搜索该软件";
+    document.getElementById("laIcon").value = "🔍";
+    document.getElementById("laType").value = "url";
+    document.getElementById("laUrl").value = "https://www.google.com/search?q={name}";
+    document.getElementById("laSubtitle").value = "搜索 {name} 相关资料";
+    document.getElementById("laKeywords").value = "google, search, 搜索";
+  } else if (preset === "copy_cd") {
+    document.getElementById("laName").value = "复制 cd 进入目录命令";
+    document.getElementById("laIcon").value = "📋";
+    document.getElementById("laType").value = "copy";
+    document.getElementById("laText").value = 'cd /d "{dir}"';
+    document.getElementById("laSubtitle").value = '复制 cd /d "{dir}"';
+    document.getElementById("laKeywords").value = "cd, copy, dir, 复制";
+  }
+  onLauncherActionTypeChange();
+}
+
+function insertLauncherVar(v) {
+  const t = document.getElementById("laType").value;
+  let targetId = LAUNCHER.lastFocusedFieldId;
+  if (t === "url" && targetId !== "laUrl" && targetId !== "laSubtitle") targetId = "laUrl";
+  if (t === "copy" && targetId !== "laText" && targetId !== "laSubtitle") targetId = "laText";
+  const el = document.getElementById(targetId) || document.getElementById("laExecutable");
+  if (!el) return;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, start) + v + el.value.slice(end);
+  el.focus();
+  el.setSelectionRange(start + v.length, start + v.length);
+}
+
+async function saveCustomLauncherAction(e) {
+  e.preventDefault();
+  const editId = document.getElementById("laEditId").value.trim();
+  const payload = {
+    name: document.getElementById("laName").value.trim(),
+    icon: document.getElementById("laIcon").value.trim() || "⚡",
+    type: document.getElementById("laType").value,
+    only_when: document.getElementById("laOnlyWhen").value,
+    executable: document.getElementById("laExecutable").value.trim(),
+    args: document.getElementById("laArgs").value.trim(),
+    cwd: document.getElementById("laCwd").value.trim() || "{dir}",
+    url: document.getElementById("laUrl").value.trim(),
+    text: document.getElementById("laText").value.trim(),
+    subtitle: document.getElementById("laSubtitle").value.trim(),
+    run_as_admin: document.getElementById("laRunAdmin").checked,
+    terminal: document.getElementById("laTerminal").checked,
+    keywords: document
+      .getElementById("laKeywords")
+      .value.split(/[,，]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+
+  try {
+    const url = editId ? `/api/launcher/actions/${encodeURIComponent(editId)}` : "/api/launcher/actions";
+    const method = editId ? "PUT" : "POST";
+    const res = await api(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    STATE.launcherActions = res.actions || [];
+    resetLauncherActionForm();
+    renderExistingLauncherActions();
+    showToast(editId ? "自定义 Action 已更新！" : "已新增自定义 Action！", "success");
+  } catch (err) {
+    showToast(`保存失败: ${err.message}`, "error");
+  }
+}
+
+async function deleteCustomLauncherAction(actionId) {
+  if (!confirm("确定删除这个自定义 Action 吗？")) return;
+  try {
+    const res = await api(`/api/launcher/actions/${encodeURIComponent(actionId)}`, { method: "DELETE" });
+    STATE.launcherActions = res.actions || [];
+    renderExistingLauncherActions();
+    showToast("已删除自定义 Action", "success");
+  } catch (err) {
+    showToast(`删除失败: ${err.message}`, "error");
+  }
 }
