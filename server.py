@@ -144,12 +144,14 @@ class AppUpdatePayload(BaseModel):
     use_cases: Optional[str] = None
     notes: Optional[str] = None
     favorite: Optional[bool] = None
+    i18n: Optional[Dict[str, Dict[str, Any]]] = None
 
 
 class SettingsPayload(BaseModel):
     github_token: Optional[str] = None
     virustotal_api_key: Optional[str] = None
     theme: Optional[str] = None
+    language: Optional[str] = None
 
 
 class DeleteScreenshotPayload(BaseModel):
@@ -196,10 +198,12 @@ def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
         out["auto_update_mode"] = recipe.get("install_mode", "")
         out["auto_update_preserve"] = list(recipe.get("preserve", []))
         out["auto_update_notes"] = recipe.get("notes", "")
+        out["auto_update_notes_i18n"] = recipe.get("notes_i18n") or {}
     else:
         out["auto_update_mode"] = ""
         out["auto_update_preserve"] = []
         out["auto_update_notes"] = ""
+        out["auto_update_notes_i18n"] = {}
     return out
 
 
@@ -248,8 +252,10 @@ def _asset_mtime(path: Path) -> str:
 async def index():
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     css_v = _asset_mtime(STATIC_DIR / "styles.css")
+    i18n_v = _asset_mtime(STATIC_DIR / "i18n.js")
     js_v = _asset_mtime(STATIC_DIR / "app.js")
     html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_v}"')
+    html = html.replace('src="/static/i18n.js"', f'src="/static/i18n.js?v={i18n_v}"')
     html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_v}"')
     return HTMLResponse(
         content=html,
@@ -264,7 +270,7 @@ async def dev_version():
         "boot_id": SERVER_BOOT_ID,
         "html": _asset_mtime(STATIC_DIR / "index.html"),
         "css": _asset_mtime(STATIC_DIR / "styles.css"),
-        "js": _asset_mtime(STATIC_DIR / "app.js"),
+        "js": f"{_asset_mtime(STATIC_DIR / 'i18n.js')}:{_asset_mtime(STATIC_DIR / 'app.js')}",
         "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}:{_asset_mtime(LAUNCHER_ACTIONS_PATH)}",
     }
 
@@ -308,6 +314,7 @@ async def get_apps():
     settings = db.get("settings", {})
     safe_settings = {
         "theme": settings.get("theme", "cyber"),
+        "language": settings.get("language", "zh"),
         "has_github_token": bool(settings.get("github_token")),
         "has_vt_api_key": bool(settings.get("virustotal_api_key")),
         "has_doublecmd": _find_doublecmd(db) is not None,
@@ -466,8 +473,25 @@ async def update_app_info(folder: str, payload: AppUpdatePayload):
             raise HTTPException(status_code=404, detail="未找到该应用程序")
 
         data = payload.model_dump(exclude_none=True)
+        new_i18n = data.pop("i18n", None)
         for k, v in data.items():
             item[k] = v
+
+        if isinstance(new_i18n, dict):
+            cur_i18n = item.setdefault("i18n", {})
+            if not isinstance(cur_i18n, dict):
+                cur_i18n = {}
+                item["i18n"] = cur_i18n
+            for lg, blk in new_i18n.items():
+                if lg in ("zh", "en", "ja") and isinstance(blk, dict):
+                    existing_blk = cur_i18n.get(lg) if isinstance(cur_i18n.get(lg), dict) else {}
+                    cur_i18n[lg] = {**existing_blk, **blk}
+            # Sync zh fields to top-level legacy fields for backward compatibility
+            zh_blk = cur_i18n.get("zh")
+            if isinstance(zh_blk, dict):
+                for fk in ("subtitle", "summary", "description", "features", "use_cases", "tags"):
+                    if fk in zh_blk:
+                        item[fk] = zh_blk[fk]
 
         # Update exe_path if exe_rel changed
         if "exe_rel" in data:
@@ -479,7 +503,7 @@ async def update_app_info(folder: str, payload: AppUpdatePayload):
             item["local_version"] = data["manual_version"]
 
         save_db(db)
-        return {"ok": True, "app": item, "stats": _compute_stats(db)}
+        return {"ok": True, "app": _enrich_app(item), "stats": _compute_stats(db)}
 
 
 @app.post("/api/apps/{folder}/check-update")
@@ -791,12 +815,12 @@ async def delete_screenshot(folder: str, payload: DeleteScreenshotPayload):
 
 
 @app.get("/api/apps/{folder}/ai-prompt")
-async def get_app_ai_prompt(folder: str):
+async def get_app_ai_prompt(folder: str, lang: str = "zh"):
     db = load_saved_db()
     item = db.get("apps", {}).get(folder)
     if not item:
         raise HTTPException(status_code=404, detail="未找到该应用程序")
-    res = await asyncio.to_thread(build_ai_prompt, item)
+    res = await asyncio.to_thread(build_ai_prompt, item, lang)
     return {"ok": True, **res}
 
 
@@ -826,7 +850,17 @@ async def import_app_ai_reply(folder: str, payload: AiReplyPayload):
         if not item:
             raise HTTPException(status_code=404, detail="未找到该应用程序")
         for k, v in fields.items():
-            item[k] = v
+            if k == "i18n" and isinstance(v, dict):
+                cur_i18n = item.setdefault("i18n", {})
+                if not isinstance(cur_i18n, dict):
+                    cur_i18n = {}
+                    item["i18n"] = cur_i18n
+                for lg, blk in v.items():
+                    if lg in ("zh", "en", "ja") and isinstance(blk, dict):
+                        existing_blk = cur_i18n.get(lg) if isinstance(cur_i18n.get(lg), dict) else {}
+                        cur_i18n[lg] = {**existing_blk, **blk}
+            else:
+                item[k] = v
         item["ai_imported"] = True
         token = db.get("settings", {}).get("github_token", "")
         save_db(db)
@@ -861,7 +895,7 @@ async def import_app_ai_reply(folder: str, payload: AiReplyPayload):
         save_db(db)
         return {
             "ok": True,
-            "app": cur,
+            "app": _enrich_app(cur),
             "stats": _compute_stats(db),
             "warnings": parsed["warnings"],
             "field_count": parsed["field_count"],
@@ -1029,13 +1063,17 @@ async def update_settings(payload: SettingsPayload):
             settings["virustotal_api_key"] = payload.virustotal_api_key.strip()
         if payload.theme is not None:
             settings["theme"] = payload.theme
+        if payload.language is not None and payload.language in ("zh", "en", "ja"):
+            settings["language"] = payload.language
         save_db(db)
         return {
             "ok": True,
             "settings": {
                 "theme": settings.get("theme", "cyber"),
+                "language": settings.get("language", "zh"),
                 "has_github_token": bool(settings.get("github_token")),
                 "has_vt_api_key": bool(settings.get("virustotal_api_key")),
+                "has_doublecmd": _find_doublecmd(db) is not None,
             },
         }
 

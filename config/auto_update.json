@@ -1,7 +1,11 @@
 {
   "recipes": {
     "vscode": {
-      "match_tokens": ["exe:code", "pe:visualstudiocode", "dir:vscode"],
+      "match_tokens": [
+        "exe:code",
+        "pe:visualstudiocode",
+        "dir:vscode"
+      ],
       "source_type": "json_api",
       "api_url": "https://update.code.visualstudio.com/api/update/win32-x64-archive/stable/latest",
       "url_field": "url",
@@ -9,206 +13,470 @@
       "sha256_field": "sha256hash",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["data"],
-      "notes": "从微软官方 API 下载最新稳定版 win32-x64 便携 ZIP 并校验 SHA-256，保留 data 便携配置目录。"
+      "preserve": [
+        "data"
+      ],
+      "notes": "从微软官方 API 下载最新稳定版 win32-x64 便携 ZIP 并校验 SHA-256，保留 data 便携配置目录。",
+      "notes_i18n": {
+        "zh": "从微软官方 API 下载最新稳定版 win32-x64 便携 ZIP 并校验 SHA-256，保留 data 便携配置目录。",
+        "en": "Downloads the latest stable win32-x64 portable ZIP from Microsoft's official API with SHA-256 verification while preserving the portable data folder.",
+        "ja": "Microsoft 公式 API から最新の安定版 win32-x64 ポータブル ZIP を SHA-256 検証付きで取得し、data 設定フォルダを保持したまま更新します。"
+      }
     },
     "rufus": {
-      "match_tokens": ["exe:rufus", "pe:rufus", "dir:rufus"],
+      "match_tokens": [
+        "exe:rufus",
+        "pe:rufus",
+        "dir:rufus"
+      ],
       "source_type": "github_asset",
       "github_repo": "pbatard/rufus",
       "asset_regex": "^rufus-[\\d.]+p\\.exe$",
       "install_mode": "single_exe_replace",
       "remove_old_glob": "rufus-*p.exe",
-      "preserve": ["Rufus", "rufus.ini"],
-      "notes": "从 GitHub Releases 下载最新便携版 rufus-*p.exe，替换旧版并保留 Rufus 配置目录。"
+      "preserve": [
+        "Rufus",
+        "rufus.ini"
+      ],
+      "notes": "从 GitHub Releases 下载最新便携版 rufus-*p.exe，替换旧版并保留 Rufus 配置目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新便携版 rufus-*p.exe，替换旧版并保留 Rufus 配置目录。",
+        "en": "Downloads the latest portable rufus-*p.exe from GitHub Releases, replaces the old binary, and preserves the Rufus settings directory.",
+        "ja": "GitHub Releases から最新のポータブル版 rufus-*p.exe をダウンロードして差し替え、Rufus 設定フォルダを保持します。"
+      }
     },
     "ScreenToGif.2.43.1.Light.Portable.x64": {
-      "match_tokens": ["exe:screentogif", "pe:screentogif", "dir:screentogif"],
+      "match_tokens": [
+        "exe:screentogif",
+        "pe:screentogif",
+        "dir:screentogif"
+      ],
       "source_type": "github_asset",
       "github_repo": "NickeManarin/ScreenToGif",
       "asset_regex": "^ScreenToGif\\.[\\d.]+\\.Light\\.Portable\\.x64\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["Settings.xaml", "Logs"],
-      "notes": "从 GitHub Releases 下载最新 x64 轻量便携 ZIP 解压覆盖，保留 Settings.xaml。"
+      "preserve": [
+        "Settings.xaml",
+        "Logs"
+      ],
+      "notes": "从 GitHub Releases 下载最新 x64 轻量便携 ZIP 解压覆盖，保留 Settings.xaml。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 x64 轻量便携 ZIP 解压覆盖，保留 Settings.xaml。",
+        "en": "Downloads and extracts the latest x64 Light Portable ZIP from GitHub Releases while preserving Settings.xaml and Logs.",
+        "ja": "GitHub Releases から最新の x64 Light Portable ZIP を展開して更新し、Settings.xaml と Logs を保持します。"
+      }
     },
     "jwno": {
-      "match_tokens": ["exe:jwno", "pe:jwno", "dir:jwno"],
+      "match_tokens": [
+        "exe:jwno",
+        "pe:jwno",
+        "dir:jwno"
+      ],
       "source_type": "github_asset",
       "github_repo": "agent-kilo/jwno",
       "asset_regex": "^jwno\\.exe$",
       "install_mode": "single_exe_replace",
       "target_filename": "jwno.exe",
-      "preserve": ["*.janet", "config*"],
-      "notes": "从 GitHub Releases 下载最新 jwno.exe 直接替换，保留所有 Janet 脚本配置。"
+      "preserve": [
+        "*.janet",
+        "config*"
+      ],
+      "notes": "从 GitHub Releases 下载最新 jwno.exe 直接替换，保留所有 Janet 脚本配置。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 jwno.exe 直接替换，保留所有 Janet 脚本配置。",
+        "en": "Downloads the latest jwno.exe from GitHub Releases and replaces the executable while preserving all Janet config scripts.",
+        "ja": "GitHub Releases から最新の jwno.exe をダウンロードして差し替え、すべての Janet 設定スクリプトを保持します。"
+      }
     },
     "musicplayer2": {
-      "match_tokens": ["exe:musicplayer2", "pe:musicplayer2", "dir:musicplayer2"],
+      "match_tokens": [
+        "exe:musicplayer2",
+        "pe:musicplayer2",
+        "dir:musicplayer2"
+      ],
       "source_type": "github_asset",
       "github_repo": "zhongyang219/MusicPlayer2",
       "asset_regex": "^MusicPlayer2_.*_x64\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["config.ini", "data.dat", "global_cfg.ini", "lyrics", "cover", "*.playlist", "recent_path.dat"],
-      "notes": "从 GitHub Releases 下载最新 x64 ZIP 替换程序文件，保留播放列表、歌词、封面与个人配置。"
+      "preserve": [
+        "config.ini",
+        "data.dat",
+        "global_cfg.ini",
+        "lyrics",
+        "cover",
+        "*.playlist",
+        "recent_path.dat"
+      ],
+      "notes": "从 GitHub Releases 下载最新 x64 ZIP 替换程序文件，保留播放列表、歌词、封面与个人配置。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 x64 ZIP 替换程序文件，保留播放列表、歌词、封面与个人配置。",
+        "en": "Downloads the latest x64 ZIP from GitHub Releases and replaces program files while preserving playlists, lyrics, covers, and personal settings.",
+        "ja": "GitHub Releases から最新の x64 ZIP を展開して更新し、プレイリスト・歌詞・カバー画像・個人設定を保持します。"
+      }
     },
     "Autoruns": {
-      "match_tokens": ["exe:autoruns", "pe:sysinternalsautoruns", "dir:autoruns"],
+      "match_tokens": [
+        "exe:autoruns",
+        "pe:sysinternalsautoruns",
+        "dir:autoruns"
+      ],
       "source_type": "direct_url",
       "download_url": "https://download.sysinternals.com/files/Autoruns.zip",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
       "preserve": [],
-      "notes": "从微软 Sysinternals 官方直链下载最新 Autoruns.zip 并解压替换。"
+      "notes": "从微软 Sysinternals 官方直链下载最新 Autoruns.zip 并解压替换。",
+      "notes_i18n": {
+        "zh": "从微软 Sysinternals 官方直链下载最新 Autoruns.zip 并解压替换。",
+        "en": "Downloads and extracts the latest Autoruns.zip directly from Microsoft Sysinternals.",
+        "ja": "Microsoft Sysinternals 公式リンクから最新の Autoruns.zip を直接ダウンロードして展開更新します。"
+      }
     },
     "bin::uv": {
-      "match_tokens": ["exe:uv", "suite:bin:uv"],
+      "match_tokens": [
+        "exe:uv",
+        "suite:bin:uv"
+      ],
       "source_type": "github_asset",
       "github_repo": "astral-sh/uv",
       "asset_regex": "^uv-x86_64-pc-windows-msvc\\.zip$",
       "install_mode": "zip_extract_files",
-      "extract_files": ["uv.exe", "uvx.exe", "uvw.exe"],
-      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 uv.exe、uvx.exe、uvw.exe。"
+      "extract_files": [
+        "uv.exe",
+        "uvx.exe",
+        "uvw.exe"
+      ],
+      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 uv.exe、uvx.exe、uvw.exe。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 uv.exe、uvx.exe、uvw.exe。",
+        "en": "Downloads the latest Windows x64 ZIP from GitHub Releases and safely replaces only uv.exe, uvx.exe, and uvw.exe in bin/.",
+        "ja": "GitHub Releases から最新の Windows x64 ZIP を取得し、bin/ 内の uv.exe・uvx.exe・uvw.exe のみを安全に更新します。"
+      }
     },
     "bin::pandoc": {
-      "match_tokens": ["exe:pandoc", "suite:bin:pandoc"],
+      "match_tokens": [
+        "exe:pandoc",
+        "suite:bin:pandoc"
+      ],
       "source_type": "github_asset",
       "github_repo": "jgm/pandoc",
       "asset_regex": "^pandoc-[\\d.]+-windows-x86_64\\.zip$",
       "install_mode": "zip_extract_files",
-      "extract_files": ["pandoc.exe"],
-      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 pandoc.exe。"
+      "extract_files": [
+        "pandoc.exe"
+      ],
+      "notes": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 pandoc.exe。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 Windows x64 ZIP，仅安全替换 bin/ 中的 pandoc.exe。",
+        "en": "Downloads the latest Windows x64 ZIP from GitHub Releases and safely replaces only pandoc.exe in bin/.",
+        "ja": "GitHub Releases から最新の Windows x64 ZIP を取得し、bin/ 内の pandoc.exe のみを安全に更新します。"
+      }
     },
     "clink": {
-      "match_tokens": ["exe:clink", "pe:clink", "dir:clink"],
+      "match_tokens": [
+        "exe:clink",
+        "pe:clink",
+        "dir:clink"
+      ],
       "source_type": "github_asset",
       "github_repo": "chrisant996/clink",
       "asset_regex": "^clink\\.[\\d.]+(?:\\.[0-9a-f]+)?\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["themes", "clink_settings", "clink_history", ".inputrc", "profile"],
-      "notes": "从 GitHub Releases 下载最新便携版 clink.*.zip 解压替换，自动保留 themes 主题与历史配置（更新后新开 CMD 窗口生效）。"
+      "preserve": [
+        "themes",
+        "clink_settings",
+        "clink_history",
+        ".inputrc",
+        "profile"
+      ],
+      "notes": "从 GitHub Releases 下载最新便携版 clink.*.zip 解压替换，自动保留 themes 主题与历史配置（更新后新开 CMD 窗口生效）。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新便携版 clink.*.zip 解压替换，自动保留 themes 主题与历史配置（更新后新开 CMD 窗口生效）。",
+        "en": "Downloads and extracts the latest portable clink.*.zip from GitHub Releases while preserving themes and history (effective in new CMD windows).",
+        "ja": "GitHub Releases から最新のポータブル版 clink.*.zip を展開更新し、themes と履歴設定を保持します（新しい CMD ウィンドウから反映）。"
+      }
     },
     "cudatext": {
-      "match_tokens": ["exe:cudatext", "pe:cudatext", "dir:cudatext"],
+      "match_tokens": [
+        "exe:cudatext",
+        "pe:cudatext",
+        "dir:cudatext"
+      ],
       "source_type": "rss_regex",
       "feed_url": "https://sourceforge.net/projects/cudatext/rss?path=/release",
       "url_regex": "https://sourceforge\\.net/projects/cudatext/files/release/[\\d.]+/cudatext-windows-amd64-[\\d.]+\\.zip/download",
       "version_regex": "cudatext-windows-amd64-([\\d.]+)\\.zip",
       "install_mode": "zip_overlay",
       "strip_top_dir": "auto",
-      "preserve": ["settings", "cudatext_error.log"],
-      "notes": "从 SourceForge 官方源下载最新 Windows amd64 便携 ZIP，采用增量覆盖模式 (zip_overlay) 更新主程序与内置 API，完整保留 settings 本地配置、py/ 中已安装的全部第三方插件以及 data/ 自定义主题词法库。"
+      "preserve": [
+        "settings",
+        "cudatext_error.log"
+      ],
+      "notes": "从 SourceForge 官方源下载最新 Windows amd64 便携 ZIP，采用增量覆盖模式 (zip_overlay) 更新主程序与内置 API，完整保留 settings 本地配置、py/ 中已安装的全部第三方插件以及 data/ 自定义主题词法库。",
+      "notes_i18n": {
+        "zh": "从 SourceForge 官方源下载最新 Windows amd64 便携 ZIP，采用增量覆盖模式 (zip_overlay) 更新主程序与内置 API，完整保留 settings 本地配置、py/ 中已安装的全部第三方插件以及 data/ 自定义主题词法库。",
+        "en": "Downloads the latest Windows amd64 portable ZIP from SourceForge using zip_overlay mode to update core binaries while preserving settings, installed py/ plugins, and custom data/ lexers.",
+        "ja": "SourceForge 公式から最新の Windows amd64 ポータブル ZIP を取得し、zip_overlay モードで本体のみを更新。settings 設定・py/ のプラグイン・data/ のカスタム定義を完全保持します。"
+      }
     },
     "solidcraft": {
-      "match_tokens": ["exe:solidcraft", "pe:solidcraft", "dir:solidcraft"],
+      "match_tokens": [
+        "exe:solidcraft",
+        "pe:solidcraft",
+        "dir:solidcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "tangency-labs/solidcraft",
       "asset_regex": "^solidcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 solidcraft-*-windows-x64-portable.zip 解压替换，自动保留本地数据目录与 portable.txt。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 solidcraft-*-windows-x64-portable.zip 解压替换，自动保留本地数据目录与 portable.txt。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 solidcraft-*-windows-x64-portable.zip 解压替换，自动保留本地数据目录与 portable.txt。",
+        "en": "Downloads the latest solidcraft-*-windows-x64-portable.zip from GitHub Releases while preserving local *Data folders and portable.txt.",
+        "ja": "GitHub Releases から最新の solidcraft-*-windows-x64-portable.zip を展開更新し、ローカルデータフォルダと portable.txt を保持します。"
+      }
     },
     "cadcraft": {
-      "match_tokens": ["exe:cadcraft", "pe:cadcraft", "dir:cadcraft"],
+      "match_tokens": [
+        "exe:cadcraft",
+        "pe:cadcraft",
+        "dir:cadcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/cadcraft",
       "asset_regex": "^cadcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 cadcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 cadcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 cadcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+        "en": "Downloads the latest cadcraft-*-windows-x64-portable.zip from GitHub Releases while preserving portable data directories.",
+        "ja": "GitHub Releases から最新の cadcraft-*-windows-x64-portable.zip を展開更新し、ポータブルデータフォルダを保持します。"
+      }
     },
     "deckcraft": {
-      "match_tokens": ["exe:deckcraft", "pe:deckcraft", "dir:deckcraft"],
+      "match_tokens": [
+        "exe:deckcraft",
+        "pe:deckcraft",
+        "dir:deckcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/deckcraft",
       "asset_regex": "^deckcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 deckcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 deckcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 deckcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+        "en": "Downloads the latest deckcraft-*-windows-x64-portable.zip from GitHub Releases while preserving portable data directories.",
+        "ja": "GitHub Releases から最新の deckcraft-*-windows-x64-portable.zip を展開更新し、ポータブルデータフォルダを保持します。"
+      }
     },
     "gridcraft": {
-      "match_tokens": ["exe:gridcraft", "pe:gridcraft", "dir:gridcraft"],
+      "match_tokens": [
+        "exe:gridcraft",
+        "pe:gridcraft",
+        "dir:gridcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/gridcraft",
       "asset_regex": "^gridcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 gridcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 gridcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 gridcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+        "en": "Downloads the latest gridcraft-*-windows-x64-portable.zip from GitHub Releases while preserving portable data directories.",
+        "ja": "GitHub Releases から最新の gridcraft-*-windows-x64-portable.zip を展開更新し、ポータブルデータフォルダを保持します。"
+      }
     },
     "lightcraft": {
-      "match_tokens": ["exe:lightcraft", "pe:lightcraft", "dir:lightcraft"],
+      "match_tokens": [
+        "exe:lightcraft",
+        "pe:lightcraft",
+        "dir:lightcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/lightcraft",
       "asset_regex": "^lightcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 lightcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 lightcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 lightcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+        "en": "Downloads the latest lightcraft-*-windows-x64-portable.zip from GitHub Releases while preserving portable data directories.",
+        "ja": "GitHub Releases から最新の lightcraft-*-windows-x64-portable.zip を展開更新し、ポータブルデータフォルダを保持します。"
+      }
     },
     "photocraft": {
-      "match_tokens": ["exe:photocraft", "pe:photocraft", "dir:photocraft"],
+      "match_tokens": [
+        "exe:photocraft",
+        "pe:photocraft",
+        "dir:photocraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/photocraft",
       "asset_regex": "^photocraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["PhotoCraftData", "*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 photocraft-*-windows-x64-portable.zip 解压替换，自动保留 PhotoCraftData 与 portable.txt。"
+      "preserve": [
+        "PhotoCraftData",
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 photocraft-*-windows-x64-portable.zip 解压替换，自动保留 PhotoCraftData 与 portable.txt。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 photocraft-*-windows-x64-portable.zip 解压替换，自动保留 PhotoCraftData 与 portable.txt。",
+        "en": "Downloads the latest photocraft-*-windows-x64-portable.zip from GitHub Releases while preserving PhotoCraftData and portable.txt.",
+        "ja": "GitHub Releases から最新の photocraft-*-windows-x64-portable.zip を展開更新し、PhotoCraftData と portable.txt を保持します。"
+      }
     },
     "vectorcraft": {
-      "match_tokens": ["exe:vectorcraft", "pe:vectorcraft", "dir:vectorcraft"],
+      "match_tokens": [
+        "exe:vectorcraft",
+        "pe:vectorcraft",
+        "dir:vectorcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/vectorcraft",
       "asset_regex": "^vectorcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["VectorCraftData", "*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 vectorcraft-*-windows-x64-portable.zip 解压替换，自动保留 VectorCraftData 与 portable.txt。"
+      "preserve": [
+        "VectorCraftData",
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 vectorcraft-*-windows-x64-portable.zip 解压替换，自动保留 VectorCraftData 与 portable.txt。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 vectorcraft-*-windows-x64-portable.zip 解压替换，自动保留 VectorCraftData 与 portable.txt。",
+        "en": "Downloads the latest vectorcraft-*-windows-x64-portable.zip from GitHub Releases while preserving VectorCraftData and portable.txt.",
+        "ja": "GitHub Releases から最新の vectorcraft-*-windows-x64-portable.zip を展開更新し、VectorCraftData と portable.txt を保持します。"
+      }
     },
     "wordcraft": {
-      "match_tokens": ["exe:wordcraft", "pe:wordcraft", "dir:wordcraft"],
+      "match_tokens": [
+        "exe:wordcraft",
+        "pe:wordcraft",
+        "dir:wordcraft"
+      ],
       "source_type": "github_asset",
       "github_repo": "storytold/wordcraft",
       "asset_regex": "^wordcraft-[\\d.]+-windows-x64-portable\\.zip$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["*Data", "portable.txt"],
-      "notes": "从 GitHub Releases 下载最新 wordcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。"
+      "preserve": [
+        "*Data",
+        "portable.txt"
+      ],
+      "notes": "从 GitHub Releases 下载最新 wordcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 wordcraft-*-windows-x64-portable.zip 解压替换，自动保留便携数据目录。",
+        "en": "Downloads the latest wordcraft-*-windows-x64-portable.zip from GitHub Releases while preserving portable data directories.",
+        "ja": "GitHub Releases から最新の wordcraft-*-windows-x64-portable.zip を展開更新し、ポータブルデータフォルダを保持します。"
+      }
     },
     "WinMerge": {
-      "match_tokens": ["exe:winmergeu", "exe:winmerge", "pe:winmerge", "dir:winmerge"],
+      "match_tokens": [
+        "exe:winmergeu",
+        "exe:winmerge",
+        "pe:winmerge",
+        "dir:winmerge"
+      ],
       "source_type": "github_asset",
       "github_repo": "WinMerge/winmerge",
       "asset_regex": "^winmerge-[\\d.]+-x64-exe\\.zip$",
       "install_mode": "zip_overlay",
       "strip_top_dir": "auto",
-      "preserve": ["*.ini", "WinMerge.ini"],
-      "notes": "从 GitHub Releases 下载最新 winmerge-*-x64-exe.zip 便携包，采用 zip_overlay 增量覆盖更新全部核心程序与插件，完整保留自定义过滤器、配色方案、第三方插件与 .ini 配置。"
+      "preserve": [
+        "*.ini",
+        "WinMerge.ini"
+      ],
+      "notes": "从 GitHub Releases 下载最新 winmerge-*-x64-exe.zip 便携包，采用 zip_overlay 增量覆盖更新全部核心程序与插件，完整保留自定义过滤器、配色方案、第三方插件与 .ini 配置。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 winmerge-*-x64-exe.zip 便携包，采用 zip_overlay 增量覆盖更新全部核心程序与插件，完整保留自定义过滤器、配色方案、第三方插件与 .ini 配置。",
+        "en": "Downloads the latest winmerge-*-x64-exe.zip from GitHub Releases using zip_overlay mode to update core binaries and plugins while preserving custom filters, color schemes, and .ini configs.",
+        "ja": "GitHub Releases から最新の winmerge-*-x64-exe.zip を取得し、zip_overlay モードで本体と標準プラグインを更新。カスタムフィルタ・配色・.ini 設定を保持します。"
+      }
     },
     "pcsx2": {
-      "match_tokens": ["exe:pcsx2", "pe:pcsx2", "dir:pcsx2"],
+      "match_tokens": [
+        "exe:pcsx2",
+        "pe:pcsx2",
+        "dir:pcsx2"
+      ],
       "source_type": "github_asset",
       "github_repo": "PCSX2/pcsx2",
       "include_prerelease": true,
       "asset_regex": "^pcsx2-v[\\d.]+-windows-x64-Qt\\.7z$",
       "install_mode": "zip_replace",
       "strip_top_dir": "auto",
-      "preserve": ["bios", "memcards", "sstates", "cheats", "cheats_ws", "covers", "inis", "textures", "gamesettings", "snaps", "videos", "portable.ini", "portable.txt", "cache"],
-      "notes": "从 GitHub Releases 下载最新 pcsx2-v*-windows-x64-Qt.7z（使用 Windows 内置 bsdtar 安全解压），自动保护 bios、记忆卡 (memcards)、即时存档 (sstates)、高清纹理、金手指与个人配置。"
+      "preserve": [
+        "bios",
+        "memcards",
+        "sstates",
+        "cheats",
+        "cheats_ws",
+        "covers",
+        "inis",
+        "textures",
+        "gamesettings",
+        "snaps",
+        "videos",
+        "portable.ini",
+        "portable.txt",
+        "cache"
+      ],
+      "notes": "从 GitHub Releases 下载最新 pcsx2-v*-windows-x64-Qt.7z（使用 Windows 内置 bsdtar 安全解压），自动保护 bios、记忆卡 (memcards)、即时存档 (sstates)、高清纹理、金手指与个人配置。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 pcsx2-v*-windows-x64-Qt.7z（使用 Windows 内置 bsdtar 安全解压），自动保护 bios、记忆卡 (memcards)、即时存档 (sstates)、高清纹理、金手指与个人配置。",
+        "en": "Downloads the latest pcsx2-v*-windows-x64-Qt.7z from GitHub Releases (extracted via Windows bsdtar) while protecting bios, memcards, sstates, textures, cheats, and settings.",
+        "ja": "GitHub Releases から最新の pcsx2-v*-windows-x64-Qt.7z を安全に展開更新し、bios・メモリーカード・ステートセーブ・テクスチャ・チート・設定を自動保護します。"
+      }
     },
     "kurocat": {
-      "match_tokens": ["exe:kurocat", "pe:kurocat", "dir:kurocat"],
+      "match_tokens": [
+        "exe:kurocat",
+        "pe:kurocat",
+        "dir:kurocat"
+      ],
       "source_type": "github_asset",
       "github_repo": "qianyiai/KuroCat",
       "asset_regex": "^KuroCat-[\\d.]+-x64-setup\\.exe$",
       "install_mode": "zip_extract_files",
-      "extract_files": ["KuroCat.exe"],
-      "notes": "从 GitHub Releases 下载最新 KuroCat-*-x64-setup.exe，绝不运行安装程序，直接通过 7-Zip 静默解包提取其中的 KuroCat.exe 并安全替换本地主程序（自动过滤 $PLUGINSDIR 与 uninstall.exe）。"
+      "extract_files": [
+        "KuroCat.exe"
+      ],
+      "notes": "从 GitHub Releases 下载最新 KuroCat-*-x64-setup.exe，绝不运行安装程序，直接通过 7-Zip 静默解包提取其中的 KuroCat.exe 并安全替换本地主程序（自动过滤 $PLUGINSDIR 与 uninstall.exe）。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 KuroCat-*-x64-setup.exe，绝不运行安装程序，直接通过 7-Zip 静默解包提取其中的 KuroCat.exe 并安全替换本地主程序（自动过滤 $PLUGINSDIR 与 uninstall.exe）。",
+        "en": "Downloads the latest KuroCat-*-x64-setup.exe from GitHub Releases without ever executing it, silently unpacks KuroCat.exe via 7-Zip (filtering $PLUGINSDIR & uninstall.exe), and safely replaces the local binary.",
+        "ja": "GitHub Releases から最新の KuroCat-*-x64-setup.exe をダウンロード後、インストーラを実行せず 7-Zip で静かに解凍し、KuroCat.exe のみを安全に差し替えます。"
+      }
     }
   }
 }

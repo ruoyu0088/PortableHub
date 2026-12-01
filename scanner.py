@@ -936,6 +936,16 @@ def scan_apps(
         if exe_path:
             exe_rel = exe_path.name if entry.is_file() else str(exe_path.relative_to(entry))
 
+        # Deep-merge trilingual i18n metadata (catalog base + saved user/AI overrides)
+        merged_i18n: Dict[str, Dict[str, Any]] = {}
+        cat_i18n = catalog_meta.get("i18n") if isinstance(catalog_meta.get("i18n"), dict) else {}
+        sav_i18n = saved.get("i18n") if isinstance(saved.get("i18n"), dict) else {}
+        for lg in ("zh", "en", "ja"):
+            c_blk = cat_i18n.get(lg) if isinstance(cat_i18n.get(lg), dict) else {}
+            s_blk = sav_i18n.get(lg) if isinstance(sav_i18n.get(lg), dict) else {}
+            if c_blk or s_blk:
+                merged_i18n[lg] = {**c_blk, **s_blk}
+
         app_record = {
             "id": app_id,
             "folder": entry_key,
@@ -974,6 +984,7 @@ def scan_apps(
             "description": saved.get("description") or catalog_meta.get("description") or auto_desc,
             "features": saved.get("features") if saved.get("features") is not None else list(catalog_meta.get("features", [])),
             "use_cases": saved.get("use_cases") or catalog_meta.get("use_cases", ""),
+            "i18n": merged_i18n,
             "notes": saved.get("notes", ""),
             "favorite": bool(saved.get("favorite", False)),
             "launch_count": int(saved.get("launch_count", 0)),

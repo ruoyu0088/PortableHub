@@ -2418,3 +2418,103 @@ html, body {
   .la-subgrid { grid-template-columns: 1fr; }
   .launcher-trigger-btn kbd { display: none; }
 }
+
+
+/* ==========================================================================
+   Trilingual Language Switcher & Multi-Language Editor Tabs
+   ========================================================================== */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--pill-bg);
+  gap: 2px;
+  flex-shrink: 0;
+}
+.lang-btn {
+  min-width: 28px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.lang-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+.lang-btn.active {
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.24), rgba(168, 85, 247, 0.22));
+  color: var(--accent-1);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.22);
+}
+[data-theme="light"] .lang-btn.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.16), rgba(14, 165, 233, 0.14));
+  color: var(--accent-1);
+}
+
+.edit-lang-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: rgba(0, 0, 0, 0.12);
+}
+[data-theme="light"] .edit-lang-box {
+  background: rgba(241, 245, 249, 0.65);
+}
+.edit-lang-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.edit-lang-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+}
+.edit-lang-tab {
+  padding: 4px 11px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.edit-lang-tab:hover {
+  color: var(--text-primary);
+}
+.edit-lang-tab.active {
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.22), rgba(168, 85, 247, 0.22));
+  color: var(--accent-1);
+}
+
+.ai-lang-badges {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: 6px;
+}
+.ai-lang-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}

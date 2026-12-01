@@ -1,9 +1,10 @@
 # PortableHub
 
 > **A sleek, zero-bloat local Web command center for managing Windows portable applications.**  
-> **一款高颜值、开箱即用的 Windows 免安装便携应用本地 Web 管理指挥台。**
+> **一款高颜值、开箱即用的 Windows 免安装便携应用本地 Web 管理指挥台。**  
+> **Windows ポータブルアプリを一元管理・更新・起動できるローカル Web コマンドセンター。**
 
-[English](#english) | [简体中文](#简体中文)
+[English](#english) | [简体中文](#简体中文) | [日本語](#日本語)
 
 ---
 
@@ -68,8 +69,14 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `config/auto_update.json` | One-click auto-update recipes (`github_asset`, `regex_page`, `direct_url`, `preserve` paths, extraction modes). |
 | `start.bat` | Centralized `PORTABLEHUB_HOST`, `PORTABLEHUB_PORT` (default `18765`), and optional `PORTABLEHUB_PYTHON` override. |
 
+- **Flow Launcher Style Quick Launcher (`Ctrl+K`) & Custom Actions (`config/launcher_actions.json`)**
+  - Press `Ctrl+K` (or `Alt+K`) anywhere to fuzzy/acronym search across Chinese, English, and Japanese names/descriptions, press `Enter` to launch the #1 match, or `Tab` / `Shift+Enter` for the Action Menu (Double Commander, Explorer, Update Check, Auto-Update, Defender Scan, and user-defined custom actions).
+- **Trilingual UI & Software Catalog (`zh` / `en` / `ja`)**
+  - Instant 1-click switching between Simplified Chinese, English, and Japanese with zero page reload, full trilingual catalog metadata, and a Web AI assistant that generates all 3 languages simultaneously.
+
 ### Roadmap
-- [ ] Multi-language UI (i18n: English / Chinese / Japanese)
+- [x] Multi-language UI & trilingual app catalog / AI generator (中文 / English / 日本語)
+- [x] Flow Launcher style Quick Command Palette & extensible custom actions
 - [ ] Custom multi-root directory scanning & external single-app registration
 
 ---
@@ -135,5 +142,39 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `start.bat` | 统一配置监听地址与端口（`PORTABLEHUB_PORT`，默认 `18765`），自动探测 `.venv` / `pixi_env` / 系统 `PATH` 中的 Python（也支持通过环境变量 `PORTABLEHUB_PYTHON` 手动指定）。 |
 
 ### 后续计划
-- [ ] 前端与服务端多语言支持（i18n：中文 / English / 日本語）
+- [x] 中 / 英 / 日三语界面、三语软件库与 AI 三语同步生成
+- [x] Flow Launcher 风格快速启动器（`Ctrl+K`）与可扩展自定义 Action
 - [ ] 支持自定义多根目录扫描与手动添加外部独立应用
+
+---
+
+<a id="日本語"></a>
+
+## 日本語
+
+**PortableHub** は Windows ポータブル（インストール不要）アプリケーション向けのローカル Web 管理コマンドセンターです。ポータブルアプリをまとめたフォルダ内に配置するだけ（例：`C:\portable_apps\PortableHub`）で、親ディレクトリ内の全アプリを自動検出・管理します。
+
+### 主な機能
+
+- **多言語対応（中文 / English / 日本語）＆ AI 3言語同時生成**
+  - ヘッダーの `中 / EN / 日` スイッチャーでリロードなしに即座に表示言語を切替可能。収録済みの全アプリ情報（概要・詳細・機能・タグ・用途）が3言語に対応し、Web AI 補完も3言語を同時に出力・インポートします。
+- **Flow Launcher 風クイックランチャー（`Ctrl+K`）＆ カスタム Action**
+  - ホームページ上で `Ctrl+K`（または `Alt+K`）を押すとランチャーが開き、中・英・日キーワードや頭文字略称で即座に検索。`Enter` で先頭アプリを即起動、`Tab` / `Shift+Enter` で操作メニュー（Double Commander・エクスプローラー・更新確認・自動更新・ユーザー追加のカスタム Action）を開けます。
+- **安全なワンクリック自動更新エンジン（`installer.py` + `config/auto_update.json`）**
+  - ローカル設定・プラグインを保護しながら安全に更新し、失敗時は自動ロールバック。NSIS インストーラ `.exe` も実行せずに 7-Zip で静かに展開抽出できます。
+- **無料・無制限のローカルセキュリティ検査（`virustotal.py`）**
+  - Windows Defender（`MpCmdRun.exe`）＋ Authenticode デジタル署名検証 ＋ SHA-256 ハッシュ計算＆ VirusTotal 公式レポート直リンクに対応。
+- **Double Commander 連携 ＆ Flow Launcher 用 Unicode `.lnk` ショートカット同期**
+  - `shortcuts/` に文字化けしない Unicode ショートカットを一括生成・同期します。
+
+### クイックスタート
+
+1. **動作環境**：Windows 10/11、Python 3.10+（NSIS `.exe` の展開には [7-Zip](https://www.7-zip.org/) 推奨）。
+2. **配置**：ポータブルアプリのルートフォルダ内に `PortableHub` をクローンします。
+3. **依存パッケージ導入**：
+   ```powershell
+   cd C:\portable_apps\PortableHub
+   pip install -r requirements.txt
+   ```
+4. **起動**：`start.bat` をダブルクリック（または `python server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
+

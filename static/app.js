@@ -7,7 +7,8 @@ const STATE = {
   categories: [],
   launcherActions: [],
   stats: {},
-  settings: { theme: "cyber", has_github_token: false, has_doublecmd: false },
+  settings: { theme: "cyber", language: "zh", has_github_token: false, has_doublecmd: false },
+  lang: localStorage.getItem("ph_lang") || "zh",
   category: "all",
   status: "all",
   sort: "default",
@@ -17,7 +18,10 @@ const STATE = {
   activeGalleryIdx: 0,
   uploadTargetFolder: null,
   pollTimer: null,
+  editLang: "zh",
+  editI18nDraft: null,
 };
+window.STATE = STATE;
 
 const CAT_MAP = {};
 
@@ -43,9 +47,39 @@ function getAllScreenshots(app) {
 }
 
 function formatDate(ts) {
-  if (!ts) return "从未";
+  if (!ts) return t("never");
   const d = new Date(ts * 1000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function setLanguage(lang, persist = true) {
+  if (!SUPPORTED_LANGS.includes(lang)) lang = "zh";
+  STATE.lang = lang;
+  localStorage.setItem("ph_lang", lang);
+  applyStaticI18n();
+  renderCategories();
+  renderApps();
+  if (STATE.activeDetailFolder) {
+    const cur = STATE.apps.find((a) => a.folder === STATE.activeDetailFolder);
+    if (cur) renderDetailModal(cur);
+  }
+  const launcherOpen = !document.getElementById("launcherOverlay")?.classList.contains("hidden");
+  if (launcherOpen) {
+    const input = document.getElementById("launcherInput");
+    if (input) {
+      input.placeholder = LAUNCHER.mode === "actions" ? t("launcher_ph_actions") : t("launcher_ph_apps");
+    }
+    if (LAUNCHER.mode === "manage") renderExistingLauncherActions();
+    renderLauncherView();
+  }
+  if (persist) {
+    showToast(t("toast_lang_switched"), "success");
+    api("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: lang }),
+    }).catch(() => {});
+  }
 }
 
 function showToast(msg, type = "info") {
@@ -87,6 +121,10 @@ async function loadData(silent = false) {
     const savedTheme = localStorage.getItem("ph_theme") || STATE.settings.theme || "cyber";
     applyTheme(savedTheme, false);
 
+    const savedLang = localStorage.getItem("ph_lang") || STATE.settings.language || "zh";
+    STATE.lang = SUPPORTED_LANGS.includes(savedLang) ? savedLang : "zh";
+    applyStaticI18n();
+
     renderStats();
     renderCategories();
     renderApps();
@@ -100,7 +138,7 @@ async function loadData(silent = false) {
       startTaskPolling();
     }
   } catch (e) {
-    if (!silent) showToast(`加载失败: ${e.message}`, "error");
+    if (!silent) showToast(t("toast_load_fail", { msg: e.message }), "error");
   }
 }
 
@@ -123,7 +161,7 @@ function renderCategories() {
       return `
         <button class="cat-pill ${active}" onclick="selectCategory('${esc(c.id)}')">
           <span class="cat-dot" style="background:${esc(c.color)}"></span>
-          <span>${esc(c.name)}</span>
+          <span>${esc(getCatName(c))}</span>
           <span class="cat-count">${cnt}</span>
         </button>
       `;
@@ -147,6 +185,7 @@ function matchesSearchQuery(a, q) {
     a.license,
     a.notes,
     ...(a.tags || []),
+    getAppAllLangText(a),
   ]
     .join(" ")
     .toLowerCase();
@@ -154,22 +193,23 @@ function matchesSearchQuery(a, q) {
 }
 
 function sortApps(list) {
+  const loc = t("locale");
   return list.sort((a, b) => {
     switch (STATE.sort) {
       case "name":
-        return a.name.localeCompare(b.name, "zh-CN");
+        return a.name.localeCompare(b.name, loc);
       case "updates": {
         const rank = (x) => (x.update_status === "update_available" ? 0 : x.favorite ? 1 : 2);
-        return rank(a) - rank(b) || a.name.localeCompare(b.name);
+        return rank(a) - rank(b) || a.name.localeCompare(b.name, loc);
       }
       case "size":
         return (b.size_bytes || 0) - (a.size_bytes || 0);
       case "recent":
         return (b.mtime || 0) - (a.mtime || 0);
       case "launches":
-        return (b.launch_count || 0) - (a.launch_count || 0) || a.name.localeCompare(b.name);
+        return (b.launch_count || 0) - (a.launch_count || 0) || a.name.localeCompare(b.name, loc);
       default:
-        return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name, "zh-CN");
+        return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name, loc);
     }
   });
 }
@@ -212,64 +252,64 @@ function getFilteredApps() {
 function vtTitleIconHtml(app) {
   const vt = app.vt_report;
   if (!vt || !vt.status || vt.status === "local_only") {
-    return `<span class="vt-title-icon vt-none" title="尚未进行安全体检">
+    return `<span class="vt-title-icon vt-none" title="${esc(t("vt_none_title"))}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
     </span>`;
   }
   if (vt.status === "clean") {
     const tip =
       vt.total_engines > 0
-        ? `安全通过：VirusTotal 0/${vt.total_engines} 报毒`
-        : `安全通过：Windows Defender 无威胁${vt.sig_status === "Valid" && vt.signer ? ` (${vt.signer})` : ""}`;
+        ? t("vt_clean_vt", { total: vt.total_engines })
+        : t("vt_clean_local", { signer: vt.sig_status === "Valid" && vt.signer ? ` (${vt.signer})` : "" });
     return `<span class="vt-title-icon vt-ok" title="${esc(tip)}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.2 13.4-3.3-3.3 1.4-1.4 1.9 1.9 4.5-4.5 1.4 1.4-5.9 5.9z"/></svg>
     </span>`;
   }
   if (vt.status === "warning") {
     const det = (vt.malicious || 0) + (vt.suspicious || 0);
-    return `<span class="vt-title-icon vt-warn" title="轻度告警：${det}/${vt.total_engines || "?"}（点开详情核实）">
+    return `<span class="vt-title-icon vt-warn" title="${esc(t("vt_warn_title", { det, total: vt.total_engines || "?" }))}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-6h-2v4h2v-4z"/></svg>
     </span>`;
   }
   if (vt.status === "malicious") {
-    const lbl = vt.total_engines > 0 ? `${vt.malicious}/${vt.total_engines}` : "发现威胁";
-    return `<span class="vt-title-icon vt-bad" title="高危警告：检测到安全威胁 (${lbl})！">
+    const lbl = vt.total_engines > 0 ? `${vt.malicious}/${vt.total_engines}` : t("vt_bad_threat");
+    return `<span class="vt-title-icon vt-bad" title="${esc(t("vt_bad_title", { lbl }))}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm1 13h-2v-2h2v2zm0-4h-2V7h2v4z"/></svg>
     </span>`;
   }
-  return `<span class="vt-title-icon vt-none" title="安全体检进行中/待核实">
+  return `<span class="vt-title-icon vt-none" title="${esc(t("vt_pending_title"))}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
   </span>`;
 }
 
 function _statusPillHtml(app) {
   if (app.update_status === "update_available") {
-    return `<span class="ver-pill update-hot" title="发现新版本！">NEW → v${esc(app.latest_version)}</span>`;
+    return `<span class="ver-pill update-hot" title="${esc(t("ver_new_title"))}">${esc(t("ver_new", { ver: app.latest_version }))}</span>`;
   }
   if (app.update_status === "up_to_date") {
-    return `<span class="ver-pill latest-ok" title="已是最新版本">✓ 最新${app.latest_version ? " v" + esc(app.latest_version) : ""}</span>`;
+    return `<span class="ver-pill latest-ok" title="${esc(t("ver_latest_title"))}">${esc(t("ver_latest"))}${app.latest_version ? " v" + esc(app.latest_version) : ""}</span>`;
   }
   if (app.update_status === "ahead") {
-    return `<span class="ver-pill ahead" title="本地版本高于最新稳定版">超前 · v${esc(app.latest_version)}</span>`;
+    return `<span class="ver-pill ahead" title="${esc(t("ver_ahead_title"))}">${esc(t("ver_ahead"))} · v${esc(app.latest_version)}</span>`;
   }
   if (app.update_status === "error") {
-    return `<span class="ver-pill err" title="${esc(app.check_error)}">检查失败</span>`;
+    return `<span class="ver-pill err" title="${esc(t("ver_error_title", { err: app.check_error || "" }))}">${esc(t("ver_error"))}</span>`;
   }
   if (app.latest_version) {
-    return `<span class="ver-pill">最新 v${esc(app.latest_version)}</span>`;
+    return `<span class="ver-pill">v${esc(app.latest_version)}</span>`;
   }
-  return `<span class="ver-pill ver-muted">未检查更新</span>`;
+  return `<span class="ver-pill ver-muted">${esc(t("ver_unchecked"))}</span>`;
 }
 
 function versionStackHtml(app, encFolder) {
-  const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
+  const local = app.local_version ? `v${esc(app.local_version)}` : esc(t("ver_unknown"));
   const autoUpdBtn =
     app.auto_update_supported && app.update_status === "update_available"
-      ? `<button class="ver-auto-btn" title="一键自动更新到最新版" onclick="event.stopPropagation(); triggerAutoUpdate('${encFolder}')">⚡</button>`
+      ? `<button class="ver-auto-btn" title="${esc(t("btn_auto_upd_title"))}" onclick="event.stopPropagation(); triggerAutoUpdate('${encFolder}')">⚡</button>`
       : "";
   return `
     <div class="ver-line ver-line-top">
-      <span class="ver-pill" title="本地探测版本">${local}</span>
+      <span class="ver-pill" title="${esc(t("detail_meta_local_ver"))}">${local}</span>
       <span class="size-chip">${esc(app.size_human || "")}</span>
     </div>
     <div class="ver-line ver-line-bottom">
@@ -280,9 +320,9 @@ function versionStackHtml(app, encFolder) {
 }
 
 function versionBadgesHtml(app) {
-  const local = app.local_version ? `v${esc(app.local_version)}` : "版本未知";
+  const local = app.local_version ? `v${esc(app.local_version)}` : esc(t("ver_unknown"));
   return `
-    <span class="ver-pill" title="本地探测版本">${local}</span>
+    <span class="ver-pill" title="${esc(t("detail_meta_local_ver"))}">${local}</span>
     ${_statusPillHtml(app)}
     <span class="size-chip">${esc(app.size_human || "")}</span>
   `;
@@ -324,19 +364,19 @@ function renderApps() {
   const { list, globalFallback, globalMatchCount, hasFacetFilter } = getFilteredApps();
   const rcEl = document.getElementById("resultsCount");
   if (globalFallback) {
-    rcEl.innerHTML = `当前分类/状态筛选下无结果，已自动展开全局搜索结果（共 <strong>${list.length}</strong> 款） · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">重置分类与状态筛选</a>`;
+    rcEl.innerHTML = `${esc(t("results_global_fallback", { shown: list.length, total: STATE.apps.length }))} · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">${esc(t("btn_reset_filters"))}</a>`;
   } else if (STATE.search.trim() && hasFacetFilter && globalMatchCount > list.length) {
-    rcEl.innerHTML = `当前筛选下显示 ${list.length} 款（全部应用中共有 ${globalMatchCount} 款匹配） · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">查看全部匹配</a>`;
+    rcEl.innerHTML = `${esc(t("results_count", { shown: list.length, total: STATE.apps.length }))}${esc(t("results_more_in_all", { global: globalMatchCount }))} · <a href="#" style="color:var(--accent-1)" onclick="event.preventDefault(); clearFacetFilters()">${esc(t("btn_show_all_matches"))}</a>`;
   } else {
-    rcEl.textContent = `显示 ${list.length} / ${STATE.apps.length} 款免安装应用程序`;
+    rcEl.textContent = t("results_count", { shown: list.length, total: STATE.apps.length });
   }
 
   if (!list.length) {
     container.innerHTML = `
       <div class="empty-state">
         <div style="font-size:2rem;margin-bottom:8px;">🛸</div>
-        <div>没有匹配当前筛选条件的便携应用</div>
-        <button class="btn btn-ghost" style="margin-top:14px" onclick="resetFilters()">重置全部筛选</button>
+        <div>${esc(t("empty_state"))}</div>
+        <button class="btn btn-ghost" style="margin-top:14px" onclick="resetFilters()">${esc(t("btn_reset_filters"))}</button>
       </div>
     `;
     return;
@@ -344,7 +384,11 @@ function renderApps() {
 
   container.innerHTML = list
     .map((app) => {
-      const cat = CAT_MAP[app.category] || { name: app.category, color: "#00f0ff" };
+      const cat = CAT_MAP[app.category] || { id: app.category, name: app.category, color: "#00f0ff" };
+      const catDisplayName = getCatName(cat);
+      const locSubtitle = getAppLoc(app, "subtitle");
+      const locSummary = getAppLoc(app, "summary");
+      const locTags = getAppLocList(app, "tags");
       const shots = getAllScreenshots(app);
       const cover = shots[0] || "";
       const hasExe = Boolean(app.exe_path);
@@ -359,9 +403,9 @@ function renderApps() {
         ? `<img src="${esc(app.icon_url)}" alt="" loading="lazy" onerror="this.remove()" />`
         : `<span class="app-icon-letter">${esc((app.name || "?").slice(0, 1).toUpperCase())}</span>`;
 
-      const tagsHtml = (app.tags || [])
+      const tagsHtml = locTags
         .slice(0, 4)
-        .map((t) => `<span class="tag">${esc(t)}</span>`)
+        .map((tg) => `<span class="tag">${esc(tg)}</span>`)
         .join("");
 
       const encFolder = esc(app.folder);
@@ -378,10 +422,10 @@ function renderApps() {
             <div class="banner-top-row">
               <span class="cat-badge">
                 <span class="cat-dot" style="background:${esc(cat.color)}"></span>
-                ${esc(cat.name)}
+                ${esc(catDisplayName)}
               </span>
               <div class="banner-right-badges">
-                <button class="fav-btn ${app.favorite ? "active" : ""}" title="收藏置顶" onclick="event.stopPropagation(); toggleFavorite('${encFolder}')">
+                <button class="fav-btn ${app.favorite ? "active" : ""}" title="${esc(t("btn_fav_title"))}" onclick="event.stopPropagation(); toggleFavorite('${encFolder}')">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                 </button>
               </div>
@@ -394,11 +438,11 @@ function renderApps() {
                 <div class="app-icon-box">${iconHtml}</div>
                 <div class="card-titles">
                   <div class="card-name" title="${esc(app.name)}">${vtTitleIconHtml(app)}<span class="card-name-text">${esc(app.name)}</span></div>
-                  <div class="card-subtitle" title="${esc(app.subtitle)}">${esc(app.subtitle)}</div>
+                  <div class="card-subtitle" title="${esc(locSubtitle)}">${esc(locSubtitle)}</div>
                 </div>
               </div>
 
-              <div class="card-path" title="${encFullPath}（点击复制路径）" onclick="copyAppPath(event, this.dataset.path)" data-path="${encFullPath}">
+              <div class="card-path" title="${encFullPath}" onclick="copyAppPath(event, this.dataset.path)" data-path="${encFullPath}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 <span>${encRelPath}</span>
               </div>
@@ -406,7 +450,7 @@ function renderApps() {
 
             <div class="version-stack">${versionStackHtml(app, encFolder)}</div>
 
-            <p class="card-summary">${esc(app.summary)}</p>
+            <p class="card-summary">${esc(locSummary)}</p>
 
             <div class="card-tags">${tagsHtml}</div>
 
@@ -415,34 +459,34 @@ function renderApps() {
                 hasExe
                   ? `<button class="btn btn-primary btn-launch" onclick="launchApp('${encFolder}')">
                       <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                      <span>启动</span>
+                      <span>${esc(t("btn_launch"))}</span>
                     </button>`
                   : `<button class="btn btn-ghost btn-launch" onclick="openFolder('${encFolder}')">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                      <span>打开目录</span>
+                      <span>${esc(t("btn_open_dir"))}</span>
                     </button>`
               }
-              <button class="mini-icon-btn" title="打开所在文件夹" onclick="openFolder('${encFolder}')">
+              <button class="mini-icon-btn" title="${esc(t("btn_open_dir_title"))}" onclick="openFolder('${encFolder}')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               </button>
-              <button class="mini-icon-btn" title="检查最新版本（同时刷新本地版本）" onclick="checkSingleUpdate('${encFolder}', this)">
+              <button class="mini-icon-btn" title="${esc(t("btn_check_upd_title"))}" onclick="checkSingleUpdate('${encFolder}', this)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               </button>
               ${
                 hasExe
-                  ? `<button class="mini-icon-btn" title="安全体检（Windows Defender + 数字签名 + VirusTotal 哈希直查）" onclick="runVtScan('${encFolder}', this, 'local')">
+                  ? `<button class="mini-icon-btn" title="${esc(t("detail_sec_local_btn"))}" onclick="runVtScan('${encFolder}', this, 'local')">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </button>`
-                  : `<button class="mini-icon-btn mini-placeholder" disabled title="无可执行程序">
+                  : `<button class="mini-icon-btn mini-placeholder" disabled title="${esc(t("detail_sec_no_exe"))}">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </button>`
               }
               ${
                 primaryLink
-                  ? `<a class="mini-icon-btn" href="${esc(primaryLink)}" target="_blank" rel="noopener" title="访问项目地址">
+                  ? `<a class="mini-icon-btn" href="${esc(primaryLink)}" target="_blank" rel="noopener" title="${esc(t("detail_meta_homepage"))}">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                     </a>`
-                  : `<button class="mini-icon-btn ai-spark" title="使用网页版 AI 一键补全简介、项目地址与更新源" onclick="openAiModal('${encFolder}')">
+                  : `<button class="mini-icon-btn ai-spark" title="${esc(t("btn_ai_title"))}" onclick="openAiModal('${encFolder}')">
                       ✨
                     </button>`
               }
@@ -520,7 +564,7 @@ function resetFilters() {
 async function launchApp(folder) {
   try {
     await api(`/api/apps/${encodeURIComponent(folder)}/launch`, { method: "POST" });
-    showToast(`正在启动 ${folder}...`, "success");
+    showToast(t("toast_launching", { name: folder }), "success");
     loadData(true);
   } catch (e) {
     showToast(e.message, "error");
@@ -531,8 +575,8 @@ async function openFolder(folder, opener = "auto") {
   try {
     const q = opener && opener !== "auto" ? `?opener=${encodeURIComponent(opener)}` : "";
     const res = await api(`/api/apps/${encodeURIComponent(folder)}/open-folder${q}`, { method: "POST" });
-    if (opener === "doublecmd") showToast(`已通过 Double Commander 打开 ${folder}`, "success");
-    else if (opener === "explorer") showToast(`已通过资源管理器打开 ${folder}`, "success");
+    if (opener === "doublecmd") showToast(t("toast_open_dc", { name: folder }), "success");
+    else if (opener === "explorer") showToast(t("toast_open_exp", { name: folder }), "success");
     return res;
   } catch (e) {
     showToast(e.message, "error");
@@ -701,21 +745,22 @@ async function triggerAutoUpdate(folder) {
   const app = STATE.apps.find((a) => a.folder === folder);
   if (!app) return;
   const preserveTxt = (app.auto_update_preserve || []).length
-    ? `\n受保护的数据/配置（不会被删除）：${app.auto_update_preserve.join(", ")}`
+    ? t("confirm_auto_upd_preserve", { list: app.auto_update_preserve.join(", ") })
     : "";
-  const noteTxt = app.auto_update_notes ? `\n说明：${app.auto_update_notes}` : "";
+  const locNotes = getAutoUpdateNotes(app);
+  const noteTxt = locNotes ? t("confirm_auto_upd_notes", { notes: locNotes }) : "";
   const ok = confirm(
-    `确定自动更新「${app.name}」吗？\n\n目标路径：${app.path}${preserveTxt}${noteTxt}\n\n请确保该程序目前已关闭（程序也会自动检测进程占用并支持失败自动回滚）。`
+    t("confirm_auto_upd", { name: app.name, path: app.path, preserve: preserveTxt, notes: noteTxt })
   );
   if (!ok) return;
 
   try {
     await api(`/api/apps/${encodeURIComponent(folder)}/auto-update`, { method: "POST" });
     STATE._lastAutoUpdFinished = 0;
-    showToast(`已启动「${app.name}」安全自动更新...`);
+    showToast(t("toast_auto_upd_start", { name: app.name }));
     startTaskPolling();
   } catch (e) {
-    showToast(`无法启动自动更新: ${e.message}`, "error");
+    showToast(t("toast_auto_upd_fail", { msg: e.message }), "error");
   }
 }
 
@@ -799,25 +844,25 @@ function closeDetailModal() {
 function buildVtPanelHtml(app, encFolder) {
   const vt = app.vt_report;
   const hasExe = Boolean(app.exe_path);
-  let verdictHtml = `<span class="ver-pill">尚未体检</span>`;
-  let bodyHtml = `<div class="form-hint">免费无限制：一键调用本机 <strong>Windows Defender + 数字签名校验</strong>，并自动计算 SHA-256 免 API 额度直开 VirusTotal 官方完整报告。</div>`;
+  let verdictHtml = `<span class="ver-pill">${esc(t("ver_unchecked"))}</span>`;
+  let bodyHtml = `<div class="form-hint">${esc(t("detail_sec_unchecked"))}</div>`;
 
   if (vt) {
     if (vt.status === "clean") {
       verdictHtml =
         vt.total_engines > 0
-          ? `<span class="ver-pill vt-clean">🛡 安全无毒 (0 / ${vt.total_engines})</span>`
-          : `<span class="ver-pill vt-clean">🛡 Defender 安全通过</span>`;
+          ? `<span class="ver-pill vt-clean">🛡 0 / ${vt.total_engines}</span>`
+          : `<span class="ver-pill vt-clean">🛡 ${esc(t("detail_sec_defender_clean"))}</span>`;
     } else if (vt.status === "warning") {
       const det = (vt.malicious || 0) + (vt.suspicious || 0);
-      verdictHtml = `<span class="ver-pill vt-warn">⚠ 轻度告警 (${det} / ${vt.total_engines})</span>`;
+      verdictHtml = `<span class="ver-pill vt-warn">⚠ ${det} / ${vt.total_engines}</span>`;
     } else if (vt.status === "malicious") {
-      const lbl = vt.total_engines > 0 ? `${vt.malicious} / ${vt.total_engines}` : "发现威胁";
-      verdictHtml = `<span class="ver-pill vt-danger">☣ 高危警告 (${lbl})</span>`;
+      const lbl = vt.total_engines > 0 ? `${vt.malicious} / ${vt.total_engines}` : t("vt_bad_threat");
+      verdictHtml = `<span class="ver-pill vt-danger">☣ ${esc(lbl)}</span>`;
     } else if (vt.status === "queued") {
-      verdictHtml = `<span class="ver-pill ahead">⏳ 云端扫描排队中</span>`;
+      verdictHtml = `<span class="ver-pill ahead">⏳ ${esc(t("vt_pending_title"))}</span>`;
     } else {
-      verdictHtml = `<span class="ver-pill ahead">已计算 SHA-256</span>`;
+      verdictHtml = `<span class="ver-pill ahead">SHA-256</span>`;
     }
 
     const flaggedRows = (vt.flagged_engines || [])
@@ -829,36 +874,36 @@ function buildVtPanelHtml(app, encFolder) {
 
     const defText =
       vt.defender_status === "clean"
-        ? "✅ 未发现威胁"
+        ? `✅ ${t("detail_sec_defender_clean")}`
         : vt.defender_status === "threat"
-        ? "☣ 发现威胁"
+        ? `☣ ${t("detail_sec_defender_threat")}`
         : vt.defender_output || "--";
 
     const sigText =
       vt.sig_status === "Valid"
-        ? `✅ 有效签名 (${vt.signer || "已验证"})`
+        ? `✅ ${t("detail_sec_sig_valid")} (${vt.signer || "OK"})`
         : vt.sig_status === "HashMismatch"
-        ? "☣ 签名被篡改"
+        ? "☣ HashMismatch"
         : vt.sig_status === "NotSigned"
-        ? "无数字签名"
+        ? t("detail_sec_sig_none")
         : vt.signer || "--";
 
     bodyHtml = `
       <div class="meta-table">
-        <div class="meta-row"><span class="meta-key">综合结论</span><span class="meta-val">${verdictHtml}</span></div>
+        <div class="meta-row"><span class="meta-key">Status</span><span class="meta-val">${verdictHtml}</span></div>
         ${vt.defender_status ? `<div class="meta-row"><span class="meta-key">Windows Defender</span><span class="meta-val">${esc(defText)}</span></div>` : ""}
-        ${vt.sig_status || vt.signer ? `<div class="meta-row"><span class="meta-key">数字签名</span><span class="meta-val">${esc(sigText)}</span></div>` : ""}
+        ${vt.sig_status || vt.signer ? `<div class="meta-row"><span class="meta-key">Authenticode</span><span class="meta-val">${esc(sigText)}</span></div>` : ""}
         ${
           vt.sha256
-            ? `<div class="meta-row"><span class="meta-key">SHA-256</span><span class="meta-val vt-hash" title="点击复制完整 SHA-256" onclick="copyAppPath(event, '${esc(vt.sha256)}')">${esc(vt.sha256.slice(0, 20))}...${esc(vt.sha256.slice(-12))}</span></div>`
+            ? `<div class="meta-row"><span class="meta-key">SHA-256</span><span class="meta-val vt-hash" title="Copy SHA-256" onclick="copyAppPath(event, '${esc(vt.sha256)}')">${esc(vt.sha256.slice(0, 20))}...${esc(vt.sha256.slice(-12))}</span></div>`
             : ""
         }
         ${
           vt.total_engines > 0
-            ? `<div class="meta-row"><span class="meta-key">VirusTotal 统计</span><span class="meta-val">恶意 ${vt.malicious} · 可疑 ${vt.suspicious || 0} · 安全 ${vt.clean_count} / 共 ${vt.total_engines}</span></div>`
+            ? `<div class="meta-row"><span class="meta-key">VirusTotal</span><span class="meta-val">${vt.malicious} / ${vt.total_engines} (Clean: ${vt.clean_count})</span></div>`
             : ""
         }
-        ${vt.analysis_date ? `<div class="meta-row"><span class="meta-key">检测时间</span><span class="meta-val">${esc(vt.analysis_date)}</span></div>` : ""}
+        ${vt.analysis_date ? `<div class="meta-row"><span class="meta-key">${esc(t("detail_meta_checked"))}</span><span class="meta-val">${esc(vt.analysis_date)}</span></div>` : ""}
       </div>
       ${flaggedRows ? `<div class="vt-flagged-box">${flaggedRows}</div>` : ""}
       ${vt.message ? `<div class="vt-msg">${esc(vt.message)}</div>` : ""}
@@ -867,27 +912,26 @@ function buildVtPanelHtml(app, encFolder) {
 
   return `
     <div class="detail-panel">
-      <div class="panel-heading">🛡 安全体检 & VirusTotal 查杀</div>
+      <div class="panel-heading">🛡 ${esc(t("detail_security_title"))}</div>
       ${bodyHtml}
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
         ${
           hasExe
-            ? `<button class="btn btn-secondary btn-sm" onclick="runVtScan('${encFolder}', this, 'local')" title="免费无限次：Windows Defender 查杀 + 数字签名 + SHA-256">🛡 本地安全体检</button>
-               <button class="btn btn-primary btn-sm" onclick="openVtWebReport('${encFolder}', this)" title="自动计算 SHA-256 并免 API 额度直接打开 VirusTotal 官方完整报告页">🌐 打开 VirusTotal 官方报告 ↗</button>`
-            : `<span class="form-hint">无可执行程序</span>`
+            ? `<button class="btn btn-secondary btn-sm" onclick="runVtScan('${encFolder}', this, 'local')">${esc(t("detail_sec_local_btn"))}</button>
+               <button class="btn btn-primary btn-sm" onclick="openVtWebReport('${encFolder}', this)">${esc(t("detail_sec_vt_web"))} ↗</button>`
+            : `<span class="form-hint">${esc(t("detail_sec_no_exe"))}</span>`
         }
         ${
           hasExe && STATE.settings.has_vt_api_key
-            ? `<button class="btn btn-ghost btn-sm" onclick="runVtScan('${encFolder}', this, 'api')" title="消耗 1 次 VirusTotal API 额度直接拉取 70+ 引擎数据">API 查询</button>`
+            ? `<button class="btn btn-ghost btn-sm" onclick="runVtScan('${encFolder}', this, 'api')">${esc(t("detail_sec_vt_api"))}</button>`
             : ""
         }
       </div>
       ${
         hasExe
           ? `<div class="vt-quick-record">
-              <span class="form-hint">看完官网报告后快捷记录：</span>
-              <button class="btn btn-ghost btn-sm" onclick="recordVtManual('${encFolder}', 0, 72)">✅ 标记 0/72 无毒</button>
-              <button class="btn btn-ghost btn-sm" onclick="promptVtManual('${encFolder}')">✎ 自定义报毒数</button>
+              <button class="btn btn-ghost btn-sm" onclick="recordVtManual('${encFolder}', 0, 72)">✅ 0/72 Clean</button>
+              <button class="btn btn-ghost btn-sm" onclick="promptVtManual('${encFolder}')">${esc(t("detail_sec_vt_record"))}</button>
             </div>`
           : ""
       }
@@ -896,7 +940,14 @@ function buildVtPanelHtml(app, encFolder) {
 }
 
 function renderDetailModal(app) {
-  const cat = CAT_MAP[app.category] || { name: app.category, color: "#00f0ff" };
+  const cat = CAT_MAP[app.category] || { id: app.category, name: app.category, color: "#00f0ff" };
+  const catDisplayName = getCatName(cat);
+  const locSubtitle = getAppLoc(app, "subtitle");
+  const locDesc = getAppLoc(app, "description") || getAppLoc(app, "summary");
+  const locUseCases = getAppLoc(app, "use_cases");
+  const locFeatures = getAppLocList(app, "features");
+  const locTags = getAppLocList(app, "tags");
+  const locAutoNotes = getAutoUpdateNotes(app);
   const shots = getAllScreenshots(app);
   if (STATE.activeGalleryIdx >= shots.length) STATE.activeGalleryIdx = 0;
   const activeShot = shots[STATE.activeGalleryIdx] || "";
@@ -924,65 +975,66 @@ function renderDetailModal(app) {
     ? `<img src="${esc(app.icon_url)}" alt="" />`
     : `<span class="app-icon-letter" style="font-size:1.8rem">${esc((app.name || "?").slice(0, 1).toUpperCase())}</span>`;
 
-  const featuresHtml = (app.features || []).length
+  const featuresHtml = locFeatures.length
     ? `<div class="detail-panel">
-        <div class="panel-heading">✦ 核心功能与亮点</div>
+        <div class="panel-heading">✦ ${esc(t("detail_features_title"))}</div>
         <ul class="feature-list">
-          ${app.features.map((f) => `<li>${esc(f)}</li>`).join("")}
+          ${locFeatures.map((f) => `<li>${esc(f)}</li>`).join("")}
         </ul>
       </div>`
     : "";
 
   const notesHtml = app.notes
     ? `<div class="detail-panel">
-        <div class="panel-heading">📝 个人使用备注</div>
+        <div class="panel-heading">📝 ${esc(t("detail_notes_title"))}</div>
         <div class="detail-desc"><p>${esc(app.notes)}</p></div>
       </div>`
     : "";
 
   const releaseHtml = `
     <div class="detail-panel">
-      <div class="panel-heading">🚀 版本追踪与更新状态</div>
+      <div class="panel-heading">🚀 ${esc(t("detail_release_notes_title"))}</div>
       <div class="meta-table">
         <div class="meta-row">
-          <span class="meta-key">当前本地版本</span>
-          <span class="meta-val">${app.local_version ? "v" + esc(app.local_version) : "未探测到"}</span>
+          <span class="meta-key">${esc(t("detail_meta_local_ver"))}</span>
+          <span class="meta-val">${app.local_version ? "v" + esc(app.local_version) : esc(t("ver_unknown"))}</span>
         </div>
         <div class="meta-row">
-          <span class="meta-key">线上最新版本</span>
-          <span class="meta-val">${app.latest_version ? "v" + esc(app.latest_version) : "尚未检查"}</span>
+          <span class="meta-key">${esc(t("detail_meta_latest_ver"))}</span>
+          <span class="meta-val">${app.latest_version ? "v" + esc(app.latest_version) : esc(t("ver_unchecked"))}</span>
         </div>
         <div class="meta-row">
-          <span class="meta-key">发布日期</span>
+          <span class="meta-key">${esc(t("detail_meta_mtime"))}</span>
           <span class="meta-val">${esc(app.release_date || "--")}</span>
         </div>
         <div class="meta-row">
-          <span class="meta-key">上次检查</span>
+          <span class="meta-key">${esc(t("detail_meta_checked"))}</span>
           <span class="meta-val">${formatDate(app.last_checked)}</span>
         </div>
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
-        <button class="btn btn-primary btn-sm" onclick="checkSingleUpdate('${encFolder}', this)">立即检查更新</button>
+        <button class="btn btn-primary btn-sm" onclick="checkSingleUpdate('${encFolder}', this)">${esc(t("btn_check_upd_title"))}</button>
         ${
           app.auto_update_supported
-            ? `<button class="btn btn-auto-update btn-sm" onclick="triggerAutoUpdate('${encFolder}')" title="${esc(app.auto_update_notes || "自动下载官方最新便携包并安全替换")}">⚡ 一键自动更新</button>`
+            ? `<button class="btn btn-auto-update btn-sm" onclick="triggerAutoUpdate('${encFolder}')" title="${esc(locAutoNotes || t("btn_auto_upd_title"))}">${esc(t("detail_auto_upd_btn"))}</button>`
             : ""
         }
         ${
           app.release_url
-            ? `<a class="btn btn-secondary btn-sm" href="${esc(app.release_url)}" target="_blank" rel="noopener">前往下载最新版 ↗</a>`
+            ? `<a class="btn btn-secondary btn-sm" href="${esc(app.release_url)}" target="_blank" rel="noopener">${esc(t("detail_open_release"))}</a>`
             : ""
         }
       </div>
       ${
         app.auto_update_supported
           ? `<div class="auto-upd-info">
-              <span>⚡ 已支持安全自动更新（模式：<code>${esc(app.auto_update_mode)}</code>）</span>
+              <span>⚡ ${esc(t("detail_auto_upd_title"))} (<code>${esc(app.auto_update_mode)}</code>)</span>
               ${
                 (app.auto_update_preserve || []).length
-                  ? `<span>· 自动保护：<code>${esc(app.auto_update_preserve.join(", "))}</code></span>`
+                  ? `<span>· ${esc(t("detail_auto_upd_preserve"))}<code>${esc(app.auto_update_preserve.join(", "))}</code></span>`
                   : ""
               }
+              ${locAutoNotes ? `<div style="width:100%;margin-top:4px;opacity:0.9">${esc(locAutoNotes)}</div>` : ""}
             </div>`
           : ""
       }
@@ -990,7 +1042,7 @@ function renderDetailModal(app) {
         app.release_notes
           ? `<div class="release-notes-box">${esc(app.release_notes)}</div>`
           : app.check_error
-          ? `<div class="release-notes-box" style="color:var(--warning)">检查提示：${esc(app.check_error)}</div>`
+          ? `<div class="release-notes-box" style="color:var(--warning)">${esc(t("ver_error_title", { err: app.check_error }))}</div>`
           : ""
       }
     </div>
@@ -1001,15 +1053,15 @@ function renderDetailModal(app) {
       <div class="gallery-stage">
         ${stageHtml}
         <div class="gallery-toolbar">
-          <button class="btn btn-sm btn-secondary" onclick="fetchOneScreenshots('${encFolder}', this)" title="自动从 GitHub README 拉取真实界面截图">
-            抓取真实截图
+          <button class="btn btn-sm btn-secondary" onclick="fetchOneScreenshots('${encFolder}', this)">
+            ${esc(t("detail_fetch_shots"))}
           </button>
           <button class="btn btn-sm btn-ghost" onclick="triggerUploadScreenshot('${encFolder}')">
-            上传截图
+            ${esc(t("detail_upload_shot"))}
           </button>
           ${
             activeShot
-              ? `<button class="btn btn-sm btn-danger" onclick="deleteActiveScreenshot('${encFolder}', '${esc(activeShot)}')">删除此图</button>`
+              ? `<button class="btn btn-sm btn-danger" onclick="deleteActiveScreenshot('${encFolder}', '${esc(activeShot)}')">${esc(t("detail_delete_shot"))}</button>`
               : ""
           }
         </div>
@@ -1025,10 +1077,10 @@ function renderDetailModal(app) {
             <h1>${esc(app.name)}</h1>
             <span class="cat-badge" style="position:static">
               <span class="cat-dot" style="background:${esc(cat.color)}"></span>
-              ${esc(cat.name)}
+              ${esc(catDisplayName)}
             </span>
           </div>
-          <div class="subtitle">${esc(app.subtitle)}</div>
+          <div class="subtitle">${esc(locSubtitle)}</div>
           <div class="version-row" style="margin-bottom:0">${versionBadgesHtml(app)}</div>
         </div>
       </div>
@@ -1036,41 +1088,41 @@ function renderDetailModal(app) {
       <div class="detail-cta-bar">
         ${
           app.exe_path
-            ? `<button class="btn btn-primary glow-btn" onclick="launchApp('${encFolder}')">▶ 启动程序</button>`
+            ? `<button class="btn btn-primary glow-btn" onclick="launchApp('${encFolder}')">▶ ${esc(t("btn_launch"))}</button>`
             : ""
         }
-        <button class="btn btn-ghost" onclick="openFolder('${encFolder}')">📂 打开所在目录</button>
+        <button class="btn btn-ghost" onclick="openFolder('${encFolder}')">📂 ${esc(t("btn_open_dir"))}</button>
         ${
           app.exe_path
-            ? `<button class="btn btn-ghost" onclick="createSingleShortcut('${encFolder}')" title="在 C:\\portable_apps\\shortcuts\\ 中创建此程序的快捷方式">🔗 创建快捷方式</button>`
+            ? `<button class="btn btn-ghost" onclick="createSingleShortcut('${encFolder}')" title="${esc(t("btn_shortcut_one_title"))}">🔗 ${esc(t("btn_shortcut_one"))}</button>`
             : ""
         }
         ${
           app.homepage
-            ? `<a class="btn btn-ghost" href="${esc(app.homepage)}" target="_blank" rel="noopener">🌐 项目官网 ↗</a>`
+            ? `<a class="btn btn-ghost" href="${esc(app.homepage)}" target="_blank" rel="noopener">🌐 ${esc(t("detail_meta_homepage"))} ↗</a>`
             : ""
         }
         ${
           app.repo_url && app.repo_url !== app.homepage
-            ? `<a class="btn btn-ghost" href="${esc(app.repo_url)}" target="_blank" rel="noopener">⌘ 源码仓库 ↗</a>`
+            ? `<a class="btn btn-ghost" href="${esc(app.repo_url)}" target="_blank" rel="noopener">⌘ ${esc(t("detail_meta_repo"))} ↗</a>`
             : ""
         }
-        <button class="btn btn-ghost" onclick="toggleFavorite('${encFolder}')">${app.favorite ? "★ 已收藏" : "☆ 收藏"}</button>
-        <button class="btn btn-secondary" style="margin-left:auto" onclick="openAiModal('${encFolder}')">✨ AI 补全资料</button>
-        <button class="btn btn-ghost" onclick="openEditModal('${encFolder}')">✎ 编辑资料</button>
+        <button class="btn btn-ghost" onclick="toggleFavorite('${encFolder}')">${app.favorite ? "★" : "☆"} ${esc(t("stat_favs"))}</button>
+        <button class="btn btn-secondary" style="margin-left:auto" onclick="openAiModal('${encFolder}')">${esc(t("detail_ai_btn"))}</button>
+        <button class="btn btn-ghost" onclick="openEditModal('${encFolder}')">✎ ${esc(t("btn_edit"))}</button>
       </div>
 
       <div class="detail-grid">
         <div>
           <div class="detail-panel">
-            <div class="panel-heading">◈ 项目详细介绍</div>
+            <div class="panel-heading">◈ ${esc(t("detail_intro_title"))}</div>
             <div class="detail-desc">
-              <p>${esc(app.description || app.summary)}</p>
+              <p>${esc(locDesc)}</p>
             </div>
             ${
-              app.use_cases
+              locUseCases
                 ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--glass-border);font-size:0.86rem;color:var(--text-secondary);">
-                    <strong style="color:var(--text-primary)">典型适用场景：</strong>${esc(app.use_cases)}
+                    <strong style="color:var(--text-primary)">${esc(t("detail_use_cases_title"))}：</strong>${esc(locUseCases)}
                   </div>`
                 : ""
             }
@@ -1083,28 +1135,28 @@ function renderDetailModal(app) {
           ${releaseHtml}
           ${buildVtPanelHtml(app, encFolder)}
           <div class="detail-panel">
-            <div class="panel-heading">⚙ 技术档案与本地信息</div>
+            <div class="panel-heading">⚙ ${esc(t("detail_meta_title"))}</div>
             <div class="meta-table">
-              <div class="meta-row"><span class="meta-key">目录 / 标识</span><span class="meta-val">${esc(app.folder)}</span></div>
-              <div class="meta-row"><span class="meta-key">主启动文件</span><span class="meta-val">${esc(app.exe_rel || "无独立 EXE")}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_folder"))}</span><span class="meta-val">${esc(app.folder)}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_exe"))}</span><span class="meta-val">${esc(app.exe_rel || "--")}</span></div>
               ${
                 (app.member_exes || []).length > 1
-                  ? `<div class="meta-row"><span class="meta-key">包含程序组</span><span class="meta-val">${esc(app.member_exes.join(", "))}</span></div>`
+                  ? `<div class="meta-row"><span class="meta-key">CLI</span><span class="meta-val">${esc(app.member_exes.join(", "))}</span></div>`
                   : ""
               }
-              <div class="meta-row"><span class="meta-key">占用空间</span><span class="meta-val">${esc(app.size_human)} (${app.file_count || 0} 个文件)</span></div>
-              <div class="meta-row"><span class="meta-key">技术栈</span><span class="meta-val">${esc(app.tech_stack || "--")}</span></div>
-              <div class="meta-row"><span class="meta-key">开源协议</span><span class="meta-val">${esc(app.license || "--")}</span></div>
-              <div class="meta-row"><span class="meta-key">累计启动</span><span class="meta-val">${app.launch_count || 0} 次</span></div>
-              <div class="meta-row"><span class="meta-key">本地修改时间</span><span class="meta-val">${formatDate(app.mtime)}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_size"))}</span><span class="meta-val">${esc(app.size_human)} (${esc(t("files_count", { n: app.file_count || 0 }))})</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_stack"))}</span><span class="meta-val">${esc(app.tech_stack || "--")}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_license"))}</span><span class="meta-val">${esc(app.license || "--")}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_launches"))}</span><span class="meta-val">${esc(t("launches_count", { n: app.launch_count || 0 }))}</span></div>
+              <div class="meta-row"><span class="meta-key">${esc(t("detail_meta_mtime"))}</span><span class="meta-val">${formatDate(app.mtime)}</span></div>
               ${
                 app.github_repo
-                  ? `<div class="meta-row"><span class="meta-key">GitHub 仓库</span><span class="meta-val"><a href="https://github.com/${esc(app.github_repo)}" target="_blank">${esc(app.github_repo)}</a></span></div>`
+                  ? `<div class="meta-row"><span class="meta-key">GitHub</span><span class="meta-val"><a href="https://github.com/${esc(app.github_repo)}" target="_blank">${esc(app.github_repo)}</a></span></div>`
                   : ""
               }
             </div>
             <div class="card-tags" style="margin-top:14px;margin-bottom:0">
-              ${(app.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}
+              ${locTags.map((tg) => `<span class="tag">${esc(tg)}</span>`).join("")}
             </div>
           </div>
         </div>
@@ -1194,51 +1246,15 @@ function closeLightbox() {
   document.getElementById("lightbox").classList.add("hidden");
 }
 
-// ---------- Edit Modal ----------
-function openEditModal(folder) {
-  const app = STATE.apps.find((a) => a.folder === folder);
-  if (!app) return;
-
-  const catSel = document.getElementById("editCategory");
-  catSel.innerHTML = STATE.categories
-    .filter((c) => c.id !== "all")
-    .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
-    .join("");
-
-  document.getElementById("editFolder").value = app.folder;
-  document.getElementById("editName").value = app.name || "";
-  catSel.value = app.category || "system";
-  document.getElementById("editSubtitle").value = app.subtitle || "";
-  document.getElementById("editHomepage").value = app.homepage || "";
-  document.getElementById("editRepoUrl").value = app.repo_url || "";
-  document.getElementById("editGithubRepo").value = app.github_repo || "";
-  document.getElementById("editManualVersion").value = app.manual_version || "";
-  document.getElementById("editExeRel").value = app.exe_rel || "";
-  document.getElementById("editTags").value = (app.tags || []).join(", ");
-  document.getElementById("editSummary").value = app.summary || "";
-  document.getElementById("editDescription").value = app.description || "";
-  document.getElementById("editFeatures").value = (app.features || []).join("\n");
-  document.getElementById("editUseCases").value = app.use_cases || "";
-  document.getElementById("editNotes").value = app.notes || "";
-
-  document.getElementById("editModal").classList.remove("hidden");
-}
-
-async function saveAppEdits(e) {
-  e.preventDefault();
-  const folder = document.getElementById("editFolder").value;
-  const payload = {
-    name: document.getElementById("editName").value.trim(),
-    category: document.getElementById("editCategory").value,
+// ---------- Edit Modal (Trilingual zh / en / ja) ----------
+function _readEditLangFieldsIntoDraft() {
+  if (!STATE.editI18nDraft) return;
+  const lg = STATE.editLang || "zh";
+  STATE.editI18nDraft[lg] = {
     subtitle: document.getElementById("editSubtitle").value.trim(),
-    homepage: document.getElementById("editHomepage").value.trim(),
-    repo_url: document.getElementById("editRepoUrl").value.trim(),
-    github_repo: document.getElementById("editGithubRepo").value.trim(),
-    manual_version: document.getElementById("editManualVersion").value.trim(),
-    exe_rel: document.getElementById("editExeRel").value.trim(),
     tags: document
       .getElementById("editTags")
-      .value.split(/[,，]/)
+      .value.split(/[,，、]/)
       .map((s) => s.trim())
       .filter(Boolean),
     summary: document.getElementById("editSummary").value.trim(),
@@ -1249,7 +1265,104 @@ async function saveAppEdits(e) {
       .map((s) => s.trim())
       .filter(Boolean),
     use_cases: document.getElementById("editUseCases").value.trim(),
+  };
+}
+
+function _loadEditLangFieldsFromDraft(lg) {
+  const blk = (STATE.editI18nDraft && STATE.editI18nDraft[lg]) || {};
+  document.getElementById("editSubtitle").value = blk.subtitle || "";
+  document.getElementById("editTags").value = (blk.tags || []).join(", ");
+  document.getElementById("editSummary").value = blk.summary || "";
+  document.getElementById("editDescription").value = blk.description || "";
+  document.getElementById("editFeatures").value = (blk.features || []).join("\n");
+  document.getElementById("editUseCases").value = blk.use_cases || "";
+  document.querySelectorAll("#editLangTabs .edit-lang-tab").forEach((el) => {
+    el.classList.toggle("active", el.getAttribute("data-edit-lang") === lg);
+  });
+}
+
+function switchEditLang(lg) {
+  if (!SUPPORTED_LANGS.includes(lg)) return;
+  _readEditLangFieldsIntoDraft();
+  STATE.editLang = lg;
+  _loadEditLangFieldsFromDraft(lg);
+}
+
+function openEditModal(folder) {
+  const app = STATE.apps.find((a) => a.folder === folder);
+  if (!app) return;
+
+  const catSel = document.getElementById("editCategory");
+  catSel.innerHTML = STATE.categories
+    .filter((c) => c.id !== "all")
+    .map((c) => `<option value="${esc(c.id)}">${esc(getCatName(c))}</option>`)
+    .join("");
+
+  document.getElementById("editFolder").value = app.folder;
+  document.getElementById("editName").value = app.name || "";
+  catSel.value = app.category || "system";
+  document.getElementById("editHomepage").value = app.homepage || "";
+  document.getElementById("editRepoUrl").value = app.repo_url || "";
+  document.getElementById("editGithubRepo").value = app.github_repo || "";
+  document.getElementById("editManualVersion").value = app.manual_version || "";
+  document.getElementById("editExeRel").value = app.exe_rel || "";
+  document.getElementById("editNotes").value = app.notes || "";
+
+  // Prepare trilingual draft
+  const srcI18n = app.i18n || {};
+  STATE.editI18nDraft = {
+    zh: {
+      subtitle: srcI18n.zh?.subtitle || app.subtitle || "",
+      tags: Array.isArray(srcI18n.zh?.tags) ? [...srcI18n.zh.tags] : [...(app.tags || [])],
+      summary: srcI18n.zh?.summary || app.summary || "",
+      description: srcI18n.zh?.description || app.description || "",
+      features: Array.isArray(srcI18n.zh?.features) ? [...srcI18n.zh.features] : [...(app.features || [])],
+      use_cases: srcI18n.zh?.use_cases || app.use_cases || "",
+    },
+    en: {
+      subtitle: srcI18n.en?.subtitle || "",
+      tags: Array.isArray(srcI18n.en?.tags) ? [...srcI18n.en.tags] : [],
+      summary: srcI18n.en?.summary || "",
+      description: srcI18n.en?.description || "",
+      features: Array.isArray(srcI18n.en?.features) ? [...srcI18n.en.features] : [],
+      use_cases: srcI18n.en?.use_cases || "",
+    },
+    ja: {
+      subtitle: srcI18n.ja?.subtitle || "",
+      tags: Array.isArray(srcI18n.ja?.tags) ? [...srcI18n.ja.tags] : [],
+      summary: srcI18n.ja?.summary || "",
+      description: srcI18n.ja?.description || "",
+      features: Array.isArray(srcI18n.ja?.features) ? [...srcI18n.ja.features] : [],
+      use_cases: srcI18n.ja?.use_cases || "",
+    },
+  };
+  STATE.editLang = getLang();
+  _loadEditLangFieldsFromDraft(STATE.editLang);
+
+  document.getElementById("editModal").classList.remove("hidden");
+}
+
+async function saveAppEdits(e) {
+  e.preventDefault();
+  _readEditLangFieldsIntoDraft();
+  const folder = document.getElementById("editFolder").value;
+  const zhBlk = STATE.editI18nDraft?.zh || {};
+  const payload = {
+    name: document.getElementById("editName").value.trim(),
+    category: document.getElementById("editCategory").value,
+    homepage: document.getElementById("editHomepage").value.trim(),
+    repo_url: document.getElementById("editRepoUrl").value.trim(),
+    github_repo: document.getElementById("editGithubRepo").value.trim(),
+    manual_version: document.getElementById("editManualVersion").value.trim(),
+    exe_rel: document.getElementById("editExeRel").value.trim(),
     notes: document.getElementById("editNotes").value.trim(),
+    subtitle: zhBlk.subtitle || "",
+    tags: zhBlk.tags || [],
+    summary: zhBlk.summary || "",
+    description: zhBlk.description || "",
+    features: zhBlk.features || [],
+    use_cases: zhBlk.use_cases || "",
+    i18n: STATE.editI18nDraft,
   };
 
   try {
@@ -1266,9 +1379,9 @@ async function saveAppEdits(e) {
     renderCategories();
     renderApps();
     if (STATE.activeDetailFolder === folder && res.app) renderDetailModal(res.app);
-    showToast("应用资料已保存！", "success");
+    showToast(t("toast_saved"), "success");
   } catch (err) {
-    showToast(`保存失败: ${err.message}`, "error");
+    showToast(`${err.message}`, "error");
   }
 }
 
@@ -1281,28 +1394,28 @@ async function openAiModal(folder) {
   STATE.aiTargetFolder = folder;
 
   document.getElementById("aiAppTitle").textContent = `${app.name} (${app.folder})`;
-  document.getElementById("aiPromptText").value = "正在采集本机软件指纹线索...";
+  document.getElementById("aiPromptText").value = t("ai_prompt_loading");
   document.getElementById("aiPromptText").classList.add("hidden");
   document.getElementById("aiReplyInput").value = "";
   document.getElementById("aiPreviewBox").classList.add("hidden");
   document.getElementById("aiPreviewBox").innerHTML = "";
-  document.getElementById("aiCluesBar").innerHTML = `<span class="clue-chip">正在读取目录与 EXE 元数据...</span>`;
+  document.getElementById("aiCluesBar").innerHTML = `<span class="clue-chip">${esc(t("ai_clue_loading"))}</span>`;
   document.getElementById("aiModal").classList.remove("hidden");
 
   try {
-    const res = await api(`/api/apps/${encodeURIComponent(folder)}/ai-prompt`);
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/ai-prompt?lang=${encodeURIComponent(getLang())}`);
     document.getElementById("aiPromptText").value = res.prompt || "";
     const c = res.clues || {};
     const chips = [
-      `📁 目录: ${c.folder || folder}`,
-      c.exe_rel ? `⚙ 主程序: ${c.exe_rel}` : null,
-      c.local_version ? `🏷 本地版本: v${c.local_version}` : null,
-      c.size_human ? `💾 体积: ${c.size_human}` : null,
-      c.doc_snippets?.length ? `📄 已摘录 ${c.doc_snippets.length} 份本地文档` : null,
+      `📁 ${c.folder || folder}`,
+      c.exe_rel ? `⚙ ${c.exe_rel}` : null,
+      c.local_version ? `🏷 v${c.local_version}` : null,
+      c.size_human ? `💾 ${c.size_human}` : null,
+      c.doc_snippets?.length ? `📄 ${c.doc_snippets.length} docs` : null,
     ].filter(Boolean);
-    document.getElementById("aiCluesBar").innerHTML = chips.map((t) => `<span class="clue-chip">${esc(t)}</span>`).join("");
+    document.getElementById("aiCluesBar").innerHTML = chips.map((ch) => `<span class="clue-chip">${esc(ch)}</span>`).join("");
   } catch (e) {
-    showToast(`生成提示词失败: ${e.message}`, "error");
+    showToast(`${e.message}`, "error");
   }
 }
 
@@ -1373,26 +1486,33 @@ async function previewAiReply() {
       body: JSON.stringify({ raw_text: raw }),
     });
     const f = res.fields || {};
-    const catName = CAT_MAP[f.category]?.name || f.category || "保持原分类";
+    const catName = CAT_MAP[f.category] ? getCatName(CAT_MAP[f.category]) : f.category || "--";
+    const langs = res.i18n_langs || Object.keys(f.i18n || {});
+    const langLabels = { zh: "中文 ✓", en: "EN ✓", ja: "日本語 ✓" };
+    const langBadgesHtml = langs.length
+      ? `<span class="ai-lang-badges">${langs.map((lg) => `<span class="ai-lang-badge">${esc(langLabels[lg] || lg)}</span>`).join("")}</span>`
+      : "";
+    const i18nRowsHtml = langs
+      .map((lg) => {
+        const blk = (f.i18n && f.i18n[lg]) || {};
+        return `<div class="ai-preview-item" style="grid-column:1/-1"><strong>[${lg.toUpperCase()}]</strong> ${esc(blk.subtitle || "--")} — ${esc(blk.summary || "")}</div>`;
+      })
+      .join("");
     box.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <strong style="color:#34d399">✅ 成功提取 ${res.field_count} 项软件档案字段</strong>
-        <span style="font-size:0.76rem;color:var(--text-muted)">确认无误后点击下方「提取并保存」即可入库</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <strong style="color:#34d399">✅ ${esc(t("ai_preview_ok", { count: res.field_count }))}${langBadgesHtml}</strong>
       </div>
       <div class="ai-preview-grid">
-        <div class="ai-preview-item"><strong>名称：</strong>${esc(f.name || "--")}</div>
-        <div class="ai-preview-item"><strong>分类：</strong>${esc(catName)}</div>
-        <div class="ai-preview-item"><strong>副标题：</strong>${esc(f.subtitle || "--")}</div>
-        <div class="ai-preview-item"><strong>开源协议 / 技术栈：</strong>${esc([f.license, f.tech_stack].filter(Boolean).join(" · ") || "--")}</div>
-        <div class="ai-preview-item"><strong>官网：</strong>${esc(f.homepage || "--")}</div>
-        <div class="ai-preview-item"><strong>仓库 / 更新源：</strong>${esc(f.github_repo || f.update_url || f.repo_url || "--")} (${esc(f.update_source || "none")})</div>
-        <div class="ai-preview-item" style="grid-column:1/-1"><strong>标签：</strong>${(f.tags || []).map((t) => esc(t)).join(" / ") || "--"}</div>
-        <div class="ai-preview-item" style="grid-column:1/-1"><strong>概要：</strong>${esc(f.summary || "--")}</div>
-        <div class="ai-preview-item" style="grid-column:1/-1"><strong>核心亮点：</strong>${(f.features || []).length} 条 · <strong>截图链接：</strong>${(f.remote_screenshots || []).length} 张</div>
+        <div class="ai-preview-item"><strong>${esc(t("edit_name"))}：</strong>${esc(f.name || "--")}</div>
+        <div class="ai-preview-item"><strong>${esc(t("edit_category"))}：</strong>${esc(catName)}</div>
+        <div class="ai-preview-item"><strong>${esc(t("detail_meta_license"))} / ${esc(t("detail_meta_stack"))}：</strong>${esc([f.license, f.tech_stack].filter(Boolean).join(" · ") || "--")}</div>
+        <div class="ai-preview-item"><strong>${esc(t("detail_meta_homepage"))}：</strong>${esc(f.homepage || "--")}</div>
+        <div class="ai-preview-item" style="grid-column:1/-1"><strong>Repo / Update：</strong>${esc(f.github_repo || f.update_url || f.repo_url || "--")} (${esc(f.update_source || "none")})</div>
+        ${i18nRowsHtml || `<div class="ai-preview-item" style="grid-column:1/-1"><strong>${esc(t("edit_summary"))}：</strong>${esc(f.summary || "--")}</div>`}
       </div>
       ${
         (res.warnings || []).length
-          ? `<div class="ai-preview-warn">⚠ 提示：${res.warnings.map((w) => esc(w)).join("；")}</div>`
+          ? `<div class="ai-preview-warn">⚠ ${esc(t("ai_preview_warn"))}${res.warnings.map((w) => esc(w)).join("; ")}</div>`
           : ""
       }
     `;
@@ -1469,8 +1589,8 @@ function cycleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") || "cyber";
   const next = order[(order.indexOf(cur) + 1) % order.length];
   applyTheme(next, true);
-  const names = { cyber: "赛博暗夜", aurora: "极光深蓝", light: "晴空玻璃" };
-  showToast(`已切换主题：${names[next]}`);
+  const names = { cyber: t("theme_cyber"), aurora: t("theme_aurora"), light: t("theme_light") };
+  showToast(t("toast_theme_switched", { name: names[next] }));
 }
 
 async function runVtScan(folder, btnEl = null, mode = "local") {
@@ -1578,17 +1698,20 @@ async function runVtUpload(folder, btnEl = null) {
 
 function openSettingsModal() {
   const cur = document.documentElement.getAttribute("data-theme") || "cyber";
-  document.querySelectorAll(".theme-chip").forEach((el) => {
+  document.querySelectorAll("#themePicker .theme-chip").forEach((el) => {
     el.classList.toggle("active", el.dataset.themeVal === cur);
+  });
+  document.querySelectorAll("#langPicker .theme-chip").forEach((el) => {
+    el.classList.toggle("active", el.dataset.langVal === getLang());
   });
   document.getElementById("settingsGithubToken").value = "";
   document.getElementById("tokenStatusHint").textContent = STATE.settings.has_github_token
-    ? "✅ 当前已保存 GitHub Token（留空保持不变，输入新值覆盖）"
-    : "配置 Token 可提升 GitHub API 额度至 5000 次/小时；不填也可通过内置 Atom 引擎无限制检查更新。";
+    ? t("settings_gh_saved")
+    : t("settings_gh_hint");
   document.getElementById("settingsVtKey").value = "";
-  document.getElementById("vtKeyStatusHint").innerHTML = STATE.settings.has_vt_api_key
-    ? "✅ 当前已保存 VirusTotal API Key（留空保持不变，输入新值覆盖）"
-    : '可在 <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener" style="color:var(--accent-1)">virustotal.com/gui/my-apikey</a> 免费申请（4次/分钟）；不填也可一键算哈希跳官网查看。';
+  document.getElementById("vtKeyStatusHint").textContent = STATE.settings.has_vt_api_key
+    ? t("settings_vt_saved")
+    : t("settings_vt_hint");
   document.getElementById("settingsModal").classList.remove("hidden");
 }
 
@@ -1597,7 +1720,7 @@ async function saveSettings(e) {
   const token = document.getElementById("settingsGithubToken").value.trim();
   const vtKey = document.getElementById("settingsVtKey").value.trim();
   const theme = document.documentElement.getAttribute("data-theme") || "cyber";
-  const payload = { theme };
+  const payload = { theme, language: getLang() };
   if (token) payload.github_token = token;
   if (vtKey) payload.virustotal_api_key = vtKey;
   try {
@@ -1608,9 +1731,9 @@ async function saveSettings(e) {
     });
     STATE.settings = res.settings;
     closeModal("settingsModal");
-    showToast("设置已保存", "success");
+    showToast(t("toast_settings_saved"), "success");
   } catch (err) {
-    showToast(`保存失败: ${err.message}`, "error");
+    showToast(`${err.message}`, "error");
   }
 }
 
@@ -1672,6 +1795,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  applyStaticI18n();
   initLauncherEvents();
   loadData();
   startLiveHotReloadWatcher();
@@ -1703,23 +1827,23 @@ function startLiveHotReloadWatcher() {
         const link = document.querySelector('link[rel="stylesheet"][href*="/static/styles.css"]');
         if (link) link.href = `/static/styles.css?v=${sig.css}`;
         _LIVE_SIG.css = sig.css;
-        showToast("样式已热加载更新 ✨");
+        showToast(t("toast_hot_css"));
         return;
       }
       // 2. Config JSON changed -> silently reload app data in place
       if (sig.config !== _LIVE_SIG.config && sig.js === _LIVE_SIG.js && sig.html === _LIVE_SIG.html && sig.boot_id === _LIVE_SIG.boot_id) {
         _LIVE_SIG.config = sig.config;
         loadData(true);
-        showToast("外部 JSON 配置已自动热重载");
+        showToast(t("toast_hot_cfg"));
         return;
       }
       // 3. Backend Python reloaded or HTML/JS changed
       if (sig.html !== _LIVE_SIG.html || sig.js !== _LIVE_SIG.js || sig.boot_id !== _LIVE_SIG.boot_id) {
         _LIVE_SIG = sig;
         if (_isEditingModalOpen()) {
-          showToast("检测到源码已热更新，保存/关闭当前窗口后刷新即可生效");
+          showToast(t("toast_hot_editing"));
         } else {
-          showToast("检测到源码热更新，正在同步最新界面...");
+          showToast(t("toast_hot_reload"));
           setTimeout(() => location.reload(), 350);
         }
       }
@@ -1795,7 +1919,7 @@ function openLauncher(initialQuery = "") {
 
   input.value = initialQuery;
   input.disabled = false;
-  input.placeholder = "输入应用名 / 缩写 / EXE 快速启动… (Enter 直接运行，Tab 展开操作)";
+  input.placeholder = t("launcher_ph_apps");
 
   renderLauncherView();
   requestAnimationFrame(() => {
@@ -1839,7 +1963,7 @@ function enterLauncherActionMode(app) {
 
   input.disabled = false;
   input.value = "";
-  input.placeholder = "筛选操作 (如 dc / explorer / 更新 / 自动更新 / admin)… (Backspace 返回)";
+  input.placeholder = t("launcher_ph_actions");
   renderLauncherView();
   requestAnimationFrame(() => input.focus());
 }
@@ -1859,7 +1983,7 @@ function exitLauncherActionMode() {
 
   input.disabled = false;
   input.value = LAUNCHER.query;
-  input.placeholder = "输入应用名 / 缩写 / EXE 快速启动… (Enter 直接运行，Tab 展开操作)";
+  input.placeholder = t("launcher_ph_apps");
   renderLauncherView();
   requestAnimationFrame(() => {
     input.focus();
@@ -1940,8 +2064,9 @@ function scoreLauncherApp(app, rawQuery) {
   const folder = (app.folder || "").toLowerCase();
   const exeName = (app.exe_rel || "").split(/[\\/]/).pop().toLowerCase();
   const exeStem = exeName.replace(/\.(exe|bat|cmd)$/i, "");
-  const subtitle = (app.subtitle || "").toLowerCase();
-  const tags = (app.tags || []).join(" ").toLowerCase();
+  const subtitle = (getAppLoc(app, "subtitle") || "").toLowerCase();
+  const tags = getAppLocList(app, "tags").join(" ").toLowerCase();
+  const allLangText = getAppAllLangText(app).toLowerCase();
   const members = (app.member_exes || []).join(" ").toLowerCase();
 
   let best = 0;
@@ -1960,7 +2085,7 @@ function scoreLauncherApp(app, rawQuery) {
   if (acName && acName.startsWith(q)) best = Math.max(best, 760 - Math.min(40, acName.length - q.length));
   if (acExe && acExe.startsWith(q)) best = Math.max(best, 740 - Math.min(40, acExe.length - q.length));
 
-  // 4. Substring match
+  // 4. Substring match (including all zh/en/ja localized descriptions!)
   const idxName = name.indexOf(q);
   if (idxName >= 0) best = Math.max(best, 660 - Math.min(80, idxName * 4));
   const idxExe = exeStem.indexOf(q);
@@ -1970,6 +2095,7 @@ function scoreLauncherApp(app, rawQuery) {
   if (members.includes(q)) best = Math.max(best, 560);
   if (tags.includes(q)) best = Math.max(best, 500);
   if (subtitle.includes(q)) best = Math.max(best, 460);
+  if (allLangText.includes(q)) best = Math.max(best, 430);
 
   // 5. Fuzzy subsequence match
   if (best === 0 && q.length >= 2) {
@@ -1984,7 +2110,7 @@ function scoreLauncherApp(app, rawQuery) {
   // Multi-word space-separated query fallback
   if (best === 0 && q.includes(" ")) {
     const words = q.split(/\s+/).filter(Boolean);
-    const hay = `${name} ${folder} ${exeName} ${members} ${subtitle} ${tags}`;
+    const hay = `${name} ${folder} ${exeName} ${members} ${subtitle} ${tags} ${allLangText}`;
     if (words.every((w) => hay.includes(w))) {
       best = 420;
     }
@@ -2041,10 +2167,10 @@ function buildActionsForApp(app) {
     id: "__builtin_launch",
     builtin: true,
     icon: "▶",
-    name: `运行 ${app.name}`,
-    subtitle: app.exe_rel ? `启动 ${app.exe_rel}` : "直接运行主程序",
+    name: t("la_act_launch", { name: app.name }),
+    subtitle: app.exe_rel ? t("la_act_launch_sub", { exe: app.exe_rel }) : t("la_act_launch_sub_def"),
     shortcut: "Enter",
-    keywords: ["run", "launch", "start", "open", "exec", "运行", "启动", "打开"],
+    keywords: ["run", "launch", "start", "open", "exec", "运行", "启动", "打开", "起動"],
     disabled: !hasExe,
     exec: () => {
       closeLauncher();
@@ -2056,10 +2182,10 @@ function buildActionsForApp(app) {
     id: "__builtin_open_dc",
     builtin: true,
     icon: "📂",
-    name: "用 Double Commander 打开目录",
+    name: t("la_act_dc"),
     subtitle: app.path,
     shortcut: "Ctrl+Enter",
-    keywords: ["dc", "double", "doublecmd", "commander", "dir", "folder", "目录", "位置"],
+    keywords: ["dc", "double", "doublecmd", "commander", "dir", "folder", "目录", "位置", "フォルダ"],
     exec: () => {
       closeLauncher();
       openFolder(app.folder, "doublecmd");
@@ -2070,10 +2196,10 @@ function buildActionsForApp(app) {
     id: "__builtin_open_explorer",
     builtin: true,
     icon: "🗂️",
-    name: "用系统资源管理器打开位置",
-    subtitle: app.exe_path ? `在资源管理器中定位 ${app.exe_rel || app.folder}` : app.path,
+    name: t("la_act_explorer"),
+    subtitle: app.exe_path ? t("la_act_explorer_sub", { exe: app.exe_rel || app.folder }) : app.path,
     shortcut: "Ctrl+Shift+Enter",
-    keywords: ["explorer", "exp", "win", "folder", "dir", "reveal", "资源管理器", "位置", "目录"],
+    keywords: ["explorer", "exp", "win", "folder", "dir", "reveal", "资源管理器", "位置", "目录", "エクスプローラー"],
     exec: () => {
       closeLauncher();
       openFolder(app.folder, "explorer");
@@ -2084,10 +2210,10 @@ function buildActionsForApp(app) {
     id: "__builtin_check_update",
     builtin: true,
     icon: "🔄",
-    name: "检查最新版本",
-    subtitle: app.local_version ? `当前本地版本 v${app.local_version}` : "检测线上最新版本号",
+    name: t("la_act_check"),
+    subtitle: app.local_version ? t("la_act_check_sub", { ver: app.local_version }) : t("la_act_check_sub_none"),
     shortcut: "Ctrl+U",
-    keywords: ["check", "update", "version", "ver", "检查", "更新", "版本"],
+    keywords: ["check", "update", "version", "ver", "检查", "更新", "版本", "確認"],
     exec: () => {
       closeLauncher();
       checkSingleUpdate(app.folder);
@@ -2100,12 +2226,12 @@ function buildActionsForApp(app) {
       id: "__builtin_auto_update",
       builtin: true,
       icon: "⚡",
-      name: isHot ? `一键自动更新到 v${app.latest_version}` : "一键自动更新",
-      subtitle: app.auto_update_notes || "安全下载替换，自动保护本地配置与失败回滚",
+      name: isHot ? t("la_act_auto_hot", { ver: app.latest_version }) : t("la_act_auto"),
+      subtitle: getAutoUpdateNotes(app) || t("la_act_auto_sub_def"),
       badge: isHot ? "NEW" : "AUTO",
       badgeClass: isHot ? "hot" : "auto",
       shortcut: "Ctrl+Shift+U",
-      keywords: ["auto", "upgrade", "update", "install", "自动更新", "升级", "更新"],
+      keywords: ["auto", "upgrade", "update", "install", "自动更新", "升级", "更新", "自動更新"],
       exec: () => {
         closeLauncher();
         triggerAutoUpdate(app.folder);
@@ -2117,9 +2243,9 @@ function buildActionsForApp(app) {
     id: "__builtin_vt_scan",
     builtin: true,
     icon: "🛡️",
-    name: "本机安全查杀 (Windows Defender + 签名)",
-    subtitle: "零配额离线查杀与数字签名校验",
-    keywords: ["vt", "virus", "scan", "defender", "security", "安全", "查杀", "杀毒"],
+    name: t("la_act_vt"),
+    subtitle: t("la_act_vt_sub"),
+    keywords: ["vt", "virus", "scan", "defender", "security", "安全", "查杀", "杀毒", "検査"],
     disabled: !hasExe,
     exec: () => {
       closeLauncher();
@@ -2131,16 +2257,16 @@ function buildActionsForApp(app) {
     id: "__builtin_copy_path",
     builtin: true,
     icon: "📋",
-    name: hasExe ? "复制主程序完整路径" : "复制目录路径",
+    name: hasExe ? t("la_act_copy_exe") : t("la_act_copy_dir"),
     subtitle: app.exe_path || app.path,
-    keywords: ["copy", "path", "clipboard", "exe", "复制", "路径"],
+    keywords: ["copy", "path", "clipboard", "exe", "复制", "路径", "コピー"],
     exec: async () => {
       const target = app.exe_path || app.path || "";
       try {
         await navigator.clipboard.writeText(target);
-        showToast(`已复制路径: ${target}`, "success");
+        showToast(t("toast_copied", { val: target }), "success");
       } catch {
-        showToast("剪贴板复制失败", "error");
+        showToast(t("toast_copy_fail"), "error");
       }
       closeLauncher();
     },
@@ -2150,12 +2276,12 @@ function buildActionsForApp(app) {
     id: "__builtin_detail",
     builtin: true,
     icon: "🔎",
-    name: "打开应用详情与编辑页",
-    subtitle: "查看截图、更新日志、编辑元信息或 AI 补全",
-    keywords: ["detail", "info", "edit", "详情", "编辑"],
+    name: t("la_act_detail"),
+    subtitle: t("la_act_detail_sub"),
+    keywords: ["detail", "info", "edit", "详情", "编辑", "詳細"],
     exec: () => {
       closeLauncher();
-      openDetailModal(app.folder);
+      openDetail(app.folder);
     },
   });
 
@@ -2166,19 +2292,21 @@ function buildActionsForApp(app) {
     if (cond === "has_homepage" && !hasHomepage) continue;
     if (cond === "has_repo" && !hasRepo) continue;
 
+    const actName = getActionLoc(act, "name");
+    const actSub = getActionLoc(act, "subtitle");
     actions.push({
       id: act.id,
       builtin: false,
       source: act.source || "user",
       icon: act.icon || "⚡",
-      name: act.name,
+      name: actName,
       subtitle: _renderTemplatePreview(
-        act.subtitle || (act.type === "url" ? act.url : act.type === "copy" ? act.text : `${act.executable} ${act.args || ""}`),
+        actSub || (act.type === "url" ? act.url : act.type === "copy" ? act.text : `${act.executable} ${act.args || ""}`),
         app
       ),
-      badge: act.source === "user" ? "自定义" : "扩展",
+      badge: act.source === "user" ? t("la_badge_user") : t("la_badge_config"),
       badgeClass: "custom",
-      keywords: [...(act.keywords || []), act.type || "", act.executable || ""],
+      keywords: [...(act.keywords || []), act.type || "", act.executable || "", act.name || ""],
       exec: () => executeCustomLauncherAction(app, act),
     });
   }
@@ -2188,9 +2316,9 @@ function buildActionsForApp(app) {
     id: "__builtin_add_action",
     builtin: true,
     icon: "➕",
-    name: "添加 / 管理自定义 Action…",
-    subtitle: "自定义命令、脚本、网页链接或复制模板",
-    keywords: ["add", "new", "custom", "action", "manage", "添加", "新增", "自定义"],
+    name: t("la_act_add"),
+    subtitle: t("la_act_add_sub"),
+    keywords: ["add", "new", "custom", "action", "manage", "添加", "新增", "自定义", "追加"],
     exec: () => {
       toggleLauncherManageView(true);
     },
@@ -2244,7 +2372,7 @@ function renderLauncherView() {
     }
 
     if (!LAUNCHER.results.length) {
-      listEl.innerHTML = `<div class="launcher-empty">未找到匹配「${esc(q)}」的应用，试试输入首字母缩写或程序名</div>`;
+      listEl.innerHTML = `<div class="launcher-empty">${esc(t("launcher_empty_apps", { q }))}</div>`;
       renderLauncherFooter();
       return;
     }
@@ -2261,9 +2389,9 @@ function renderLauncherView() {
             ? `<span class="launcher-mini-tag hot">NEW v${esc(app.latest_version)}</span>`
             : "";
         const autoTag = app.auto_update_supported
-          ? `<span class="launcher-mini-tag auto" title="支持一键自动更新">⚡</span>`
+          ? `<span class="launcher-mini-tag auto" title="${esc(t("btn_auto_upd_title"))}">⚡</span>`
           : "";
-        const subParts = [app.exe_rel || app.folder, app.subtitle].filter(Boolean).join(" · ");
+        const subParts = [app.exe_rel || app.folder, getAppLoc(app, "subtitle")].filter(Boolean).join(" · ");
         const rankHint = idx < 9 ? `<span class="launcher-kbd-hint">${idx === 0 ? "↵" : `Alt+${idx + 1}`}</span>` : "";
 
         return `
@@ -2281,9 +2409,9 @@ function renderLauncherView() {
               <div class="launcher-row-sub">${esc(subParts)}</div>
             </div>
             <div class="launcher-row-right">
-              <button type="button" class="launcher-quick-btn" title="Double Commander 打开目录 (Ctrl+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'dc')">DC</button>
-              <button type="button" class="launcher-quick-btn" title="系统资源管理器打开位置 (Ctrl+Shift+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'explorer')">📁</button>
-              <button type="button" class="launcher-quick-btn" title="展开全部操作菜单 (Tab / 右键)" onclick="event.stopPropagation(); enterLauncherActionMode(LAUNCHER.results[${idx}])">⋯</button>
+              <button type="button" class="launcher-quick-btn" title="${esc(t("la_act_dc"))} (Ctrl+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'dc')">DC</button>
+              <button type="button" class="launcher-quick-btn" title="${esc(t("la_act_explorer"))} (Ctrl+Shift+Enter)" onclick="event.stopPropagation(); launcherQuickOp(${idx}, 'explorer')">📁</button>
+              <button type="button" class="launcher-quick-btn" title="${esc(t("la_hint_menu"))} (Tab)" onclick="event.stopPropagation(); enterLauncherActionMode(LAUNCHER.results[${idx}])">⋯</button>
               ${rankHint}
             </div>
           </div>
@@ -2305,7 +2433,7 @@ function renderLauncherView() {
     }
 
     if (!LAUNCHER.actionsList.length) {
-      listEl.innerHTML = `<div class="launcher-empty">没有匹配「${esc(q)}」的操作</div>`;
+      listEl.innerHTML = `<div class="launcher-empty">${esc(t("launcher_empty_actions", { q }))}</div>`;
       renderLauncherFooter();
       return;
     }
@@ -2352,36 +2480,36 @@ function renderLauncherFooter() {
   if (LAUNCHER.mode === "apps") {
     footer.innerHTML = `
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item"><kbd>Enter</kbd> 运行首项</span>
-        <span class="launcher-hint-item"><kbd>↑↓</kbd> 选择</span>
-        <span class="launcher-hint-item"><kbd>Tab</kbd> / <kbd>⇧Enter</kbd> 操作菜单</span>
-        <span class="launcher-hint-item"><kbd>Ctrl+↵</kbd> DC目录</span>
-        <span class="launcher-hint-item"><kbd>Ctrl+⇧↵</kbd> 资源管理器</span>
-        <span class="launcher-hint-item"><kbd>Ctrl+U</kbd> 检查更新</span>
+        <span class="launcher-hint-item"><kbd>Enter</kbd> ${esc(t("la_hint_run"))}</span>
+        <span class="launcher-hint-item"><kbd>↑↓</kbd> ${esc(t("la_hint_move"))}</span>
+        <span class="launcher-hint-item"><kbd>Tab</kbd> / <kbd>⇧Enter</kbd> ${esc(t("la_hint_menu"))}</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+↵</kbd> ${esc(t("la_hint_dc"))}</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+⇧↵</kbd> ${esc(t("la_hint_exp"))}</span>
+        <span class="launcher-hint-item"><kbd>Ctrl+U</kbd> ${esc(t("la_hint_upd"))}</span>
       </div>
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item"><kbd>Alt+1~9</kbd> 直达</span>
-        <span class="launcher-hint-item"><kbd>Esc</kbd> 关闭</span>
+        <span class="launcher-hint-item"><kbd>Alt+1~9</kbd> ${esc(t("la_hint_jump"))}</span>
+        <span class="launcher-hint-item"><kbd>Esc</kbd> ${esc(t("la_hint_close"))}</span>
       </div>
     `;
   } else if (LAUNCHER.mode === "actions") {
     footer.innerHTML = `
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item"><kbd>Enter</kbd> 执行操作</span>
-        <span class="launcher-hint-item"><kbd>↑↓</kbd> 选择</span>
-        <span class="launcher-hint-item"><kbd>Backspace</kbd> / <kbd>←</kbd> 返回应用列表</span>
+        <span class="launcher-hint-item"><kbd>Enter</kbd> ${esc(t("la_hint_exec"))}</span>
+        <span class="launcher-hint-item"><kbd>↑↓</kbd> ${esc(t("la_hint_move"))}</span>
+        <span class="launcher-hint-item"><kbd>Backspace</kbd> / <kbd>←</kbd> ${esc(t("la_hint_back"))}</span>
       </div>
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item"><kbd>Esc</kbd> 返回</span>
+        <span class="launcher-hint-item"><kbd>Esc</kbd> ${esc(t("la_hint_return"))}</span>
       </div>
     `;
   } else {
     footer.innerHTML = `
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item">内置模板存放于 <code>config/launcher_actions.json</code>，自定义 Action 保存在本机 <code>apps_db.json</code></span>
+        <span class="launcher-hint-item">${esc(t("la_hint_manage_tip"))}</span>
       </div>
       <div class="launcher-hints-group">
-        <span class="launcher-hint-item"><kbd>Esc</kbd> 返回</span>
+        <span class="launcher-hint-item"><kbd>Esc</kbd> ${esc(t("la_hint_return"))}</span>
       </div>
     `;
   }
@@ -2572,33 +2700,34 @@ function renderExistingLauncherActions() {
   const box = document.getElementById("launcherExistingActions");
   const list = STATE.launcherActions || [];
   if (!list.length) {
-    box.innerHTML = `<div class="form-hint">暂无自定义 Action，可在下方添加。</div>`;
+    box.innerHTML = `<div class="form-hint">${esc(t("la_no_actions"))}</div>`;
     return;
   }
   box.innerHTML = list
     .map((a) => {
       const isUser = a.source === "user";
+      const actName = getActionLoc(a, "name");
       const summary =
         a.type === "url"
           ? a.url
           : a.type === "copy"
-            ? `复制: ${a.text}`
-            : `${a.executable}${a.args ? " " + a.args : ""}${a.run_as_admin ? " [管理员]" : ""}`;
+            ? `Copy: ${a.text}`
+            : `${a.executable}${a.args ? " " + a.args : ""}${a.run_as_admin ? " [UAC]" : ""}`;
       return `
         <div class="la-item-card">
           <div class="la-item-left">
             <span class="la-item-icon">${esc(a.icon || "⚡")}</span>
             <div class="la-item-info">
               <div class="la-item-name">
-                <span>${esc(a.name)}</span>
-                <span class="launcher-mini-tag ${isUser ? "custom" : ""}">${isUser ? "自定义" : "内置模板"}</span>
+                <span>${esc(actName)}</span>
+                <span class="launcher-mini-tag ${isUser ? "custom" : ""}">${esc(isUser ? t("la_badge_user") : t("la_badge_config"))}</span>
               </div>
               <div class="la-item-cmd">${esc(summary)}</div>
             </div>
           </div>
           <div class="la-item-btns">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="editLauncherAction('${esc(a.id)}')">${isUser ? "编辑" : "基于此修改"}</button>
-            ${isUser ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteCustomLauncherAction('${esc(a.id)}')">删除</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-sm" onclick="editLauncherAction('${esc(a.id)}')">${esc(isUser ? t("la_btn_edit") : t("la_btn_fork"))}</button>
+            ${isUser ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteCustomLauncherAction('${esc(a.id)}')">${esc(t("la_btn_del"))}</button>` : ""}
           </div>
         </div>
       `;

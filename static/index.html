@@ -18,7 +18,7 @@
   <!-- Top Navigation & Command Bar -->
   <header class="topbar glass">
     <div class="topbar-inner">
-      <div class="brand" onclick="resetFilters()" title="重置筛选">
+      <div class="brand" onclick="resetFilters()" data-i18n-title="brand_reset_title" title="重置筛选">
         <div class="brand-logo">
           <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect x="2" y="2" width="32" height="32" rx="9" stroke="url(#g1)" stroke-width="2.2"/>
@@ -44,42 +44,48 @@
         <input
           id="searchInput"
           type="text"
+          data-i18n-placeholder="search_placeholder"
           placeholder="筛选当前列表... (按 / 聚焦，按 Ctrl+K 呼出快速启动器)"
           autocomplete="off"
         />
         <kbd class="search-kbd">/</kbd>
       </div>
 
-      <button class="launcher-trigger-btn" id="btnOpenLauncher" onclick="openLauncher()" title="呼出 Flow Launcher 风格快速启动器 (Ctrl+K 或 Alt+K)">
+      <button class="launcher-trigger-btn" id="btnOpenLauncher" onclick="openLauncher()" data-i18n-title="launcher_btn_title" title="呼出 Flow Launcher 风格快速启动器 (Ctrl+K 或 Alt+K)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        <span>启动器</span>
+        <span data-i18n="launcher_btn">启动器</span>
         <kbd>Ctrl+K</kbd>
       </button>
 
       <div class="top-actions">
         <button class="btn btn-primary glow-btn" id="btnCheckAll" onclick="checkAllUpdates()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          <span>检查全部更新</span>
+          <span data-i18n="btn_check_all">检查全部更新</span>
         </button>
-        <button class="btn btn-secondary" id="btnFetchShotsAll" onclick="fetchAllScreenshots()" title="自动从各项目 GitHub README 抓取真实界面截图并缓存本地">
+        <button class="btn btn-secondary" id="btnFetchShotsAll" onclick="fetchAllScreenshots()" data-i18n-title="btn_fetch_shots_title" title="自动从各项目 GitHub README 抓取真实界面截图并缓存本地">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-          <span>抓取截图</span>
+          <span data-i18n="btn_fetch_shots">抓取截图</span>
         </button>
-        <button class="btn btn-ghost" id="btnCreateShortcuts" onclick="createAllShortcuts()" title="一键在 C:\portable_apps\shortcuts\ 中生成全部应用的快捷方式（供 Flow Launcher 快速启动）">
+        <button class="btn btn-ghost" id="btnCreateShortcuts" onclick="createAllShortcuts()" data-i18n-title="btn_shortcuts_title" title="一键在 C:\portable_apps\shortcuts\ 中生成全部应用的快捷方式（供 Flow Launcher 快速启动）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-          <span>生成快捷方式</span>
+          <span data-i18n="btn_shortcuts">生成快捷方式</span>
         </button>
-        <button class="btn btn-ghost" id="btnScanNew" onclick="scanNewApps()" title="极速只扫描新增加的应用（包括 bin/ 中新放入的工具），不重扫已有软件">
+        <button class="btn btn-ghost" id="btnScanNew" onclick="scanNewApps()" data-i18n-title="btn_scan_new_title" title="极速只扫描新增加的应用（包括 bin/ 中新放入的工具），不重扫已有软件">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-          <span>扫描新增</span>
+          <span data-i18n="btn_scan_new">扫描新增</span>
         </button>
-        <button class="btn btn-icon" id="btnRescan" onclick="rescanApps()" title="全量重新扫描：刷新全部版本、体积、图标并清理已删除软件">
+        <button class="btn btn-icon" id="btnRescan" onclick="rescanApps()" data-i18n-title="btn_rescan_title" title="全量重新扫描：刷新全部版本、体积、图标并清理已删除软件">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
         </button>
-        <button class="btn btn-icon" id="btnTheme" onclick="cycleTheme()" title="切换炫酷主题 (赛博暗夜 / 极光深蓝 / 晴空玻璃)">
+        <div class="lang-switcher" data-i18n-title="lang_switch_title" title="切换界面语言 (中文 / English / 日本語)">
+          <button type="button" class="lang-btn active" data-lang-val="zh" onclick="setLanguage('zh')">中</button>
+          <button type="button" class="lang-btn" data-lang-val="en" onclick="setLanguage('en')">EN</button>
+          <button type="button" class="lang-btn" data-lang-val="ja" onclick="setLanguage('ja')">日</button>
+        </div>
+        <button class="btn btn-icon" id="btnTheme" onclick="cycleTheme()" data-i18n-title="btn_theme_title" title="切换炫酷主题 (赛博暗夜 / 极光深蓝 / 晴空玻璃)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
-        <button class="btn btn-icon" onclick="openSettingsModal()" title="系统设置">
+        <button class="btn btn-icon" onclick="openSettingsModal()" data-i18n-title="btn_settings_title" title="系统设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
@@ -109,7 +115,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
         </div>
         <div class="stat-body">
-          <div class="stat-label">便携应用总数</div>
+          <div class="stat-label" data-i18n="stat_total">便携应用总数</div>
           <div class="stat-value" id="statTotal">--</div>
         </div>
       </div>
@@ -119,10 +125,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
         </div>
         <div class="stat-body">
-          <div class="stat-label">发现可更新</div>
+          <div class="stat-label" data-i18n="stat_updates">发现可更新</div>
           <div class="stat-value" id="statUpdates">0</div>
         </div>
-        <span class="stat-hint">点击筛选</span>
+        <span class="stat-hint" data-i18n="stat_click_filter">点击筛选</span>
       </div>
 
       <div class="stat-card glass clickable" onclick="setStatusFilter('favorite')">
@@ -130,10 +136,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         </div>
         <div class="stat-body">
-          <div class="stat-label">常用收藏</div>
+          <div class="stat-label" data-i18n="stat_favs">常用收藏</div>
           <div class="stat-value" id="statFavs">0</div>
         </div>
-        <span class="stat-hint">点击筛选</span>
+        <span class="stat-hint" data-i18n="stat_click_filter">点击筛选</span>
       </div>
 
       <div class="stat-card glass">
@@ -141,7 +147,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
         </div>
         <div class="stat-body">
-          <div class="stat-label">便携库总占用</div>
+          <div class="stat-label" data-i18n="stat_disk">便携库总占用</div>
           <div class="stat-value" id="statDisk">--</div>
         </div>
       </div>
@@ -152,29 +158,29 @@
       <div class="category-pills" id="categoryPills"></div>
       <div class="toolbar-right">
         <select id="statusFilter" class="cyber-select" onchange="onFilterChange()">
-          <option value="all">全部状态</option>
-          <option value="update_available">🔥 发现新版本</option>
-          <option value="up_to_date">✅ 已是最新</option>
-          <option value="favorite">⭐ 我的收藏</option>
-          <option value="unchecked">⏳ 未检查更新</option>
-          <option value="vt_clean">🛡 安全查杀通过</option>
-          <option value="vt_alert">☣ 存在安全告警</option>
+          <option value="all" data-i18n="filter_all">全部状态</option>
+          <option value="update_available" data-i18n="filter_update_avail">🔥 发现新版本</option>
+          <option value="up_to_date" data-i18n="filter_up_to_date">✅ 已是最新</option>
+          <option value="favorite" data-i18n="filter_favorite">⭐ 我的收藏</option>
+          <option value="unchecked" data-i18n="filter_unchecked">⏳ 未检查更新</option>
+          <option value="vt_clean" data-i18n="filter_vt_clean">🛡 安全查杀通过</option>
+          <option value="vt_alert" data-i18n="filter_vt_alert">☣ 存在安全告警</option>
         </select>
 
         <select id="sortSelect" class="cyber-select" onchange="onFilterChange()">
-          <option value="default">收藏优先 · 名称</option>
-          <option value="name">名称 A → Z</option>
-          <option value="updates">可更新优先</option>
-          <option value="size">占用体积最大</option>
-          <option value="recent">最近修改优先</option>
-          <option value="launches">最常启动</option>
+          <option value="default" data-i18n="sort_default">收藏优先 · 名称</option>
+          <option value="name" data-i18n="sort_name">名称 A → Z</option>
+          <option value="updates" data-i18n="sort_updates">可更新优先</option>
+          <option value="size" data-i18n="sort_size">占用体积最大</option>
+          <option value="recent" data-i18n="sort_recent">最近修改优先</option>
+          <option value="launches" data-i18n="sort_launches">最常启动</option>
         </select>
 
         <div class="view-toggle">
-          <button id="viewGrid" class="active" onclick="setViewMode('grid')" title="炫酷卡片视图">
+          <button id="viewGrid" class="active" onclick="setViewMode('grid')" data-i18n-title="view_grid_title" title="炫酷卡片视图">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
           </button>
-          <button id="viewList" onclick="setViewMode('list')" title="紧凑列表视图">
+          <button id="viewList" onclick="setViewMode('list')" data-i18n-title="view_list_title" title="紧凑列表视图">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
           </button>
         </div>
@@ -183,8 +189,7 @@
 
     <!-- Results Count -->
     <div class="results-bar">
-      <span id="resultsCount">正在加载应用矩阵...</span>
-      <span class="results-tip">提示：点击任意卡片查看详尽介绍、高清截图画廊与更新日志</span>
+      <span id="resultsCount" data-i18n="loading_matrix">正在加载应用矩阵...</span>
     </div>
 
     <!-- Apps Grid / List -->
@@ -202,74 +207,88 @@
   <!-- Edit App Modal -->
   <div class="modal-backdrop hidden" id="editModal" onclick="closeModalOnBackdrop(event, 'editModal')">
     <div class="modal edit-modal glass-strong">
-      <button class="modal-close" onclick="closeModal('editModal')" title="关闭">&times;</button>
+      <button class="modal-close" onclick="closeModal('editModal')" data-i18n-title="btn_close" title="关闭">&times;</button>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;padding-right:40px;flex-wrap:wrap;">
-        <h2 class="modal-title" style="margin-bottom:0">编辑应用资料</h2>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="openAiModalFromEdit()">✨ 用网页版 AI 一键补全</button>
+        <h2 class="modal-title" style="margin-bottom:0" data-i18n="edit_modal_title">编辑应用资料</h2>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="openAiModalFromEdit()" data-i18n="edit_ai_hint_btn">✨ 不想手写？一键用网页版 AI 自动生成中/英/日三语资料</button>
       </div>
       <form id="editForm" onsubmit="saveAppEdits(event)">
         <input type="hidden" id="editFolder" />
         <div class="form-grid">
           <div class="form-group">
-            <label>应用名称</label>
+            <label data-i18n="edit_name">显示名称</label>
             <input type="text" id="editName" required />
           </div>
           <div class="form-group">
-            <label>分类</label>
+            <label data-i18n="edit_category">分类</label>
             <select id="editCategory"></select>
           </div>
-          <div class="form-group full">
-            <label>一句话定位副标题</label>
-            <input type="text" id="editSubtitle" />
-          </div>
           <div class="form-group">
-            <label>项目官网地址</label>
+            <label data-i18n="edit_homepage">官方网站 URL</label>
             <input type="url" id="editHomepage" placeholder="https://..." />
           </div>
           <div class="form-group">
-            <label>源码/仓库地址</label>
+            <label data-i18n="edit_repo">开源仓库 URL</label>
             <input type="url" id="editRepoUrl" placeholder="https://github.com/..." />
           </div>
           <div class="form-group">
-            <label>GitHub 仓库 (owner/repo，用于检查更新)</label>
-            <input type="text" id="editGithubRepo" placeholder="例如: storytold/photocraft" />
+            <label data-i18n="edit_github_repo">GitHub 仓库 (owner/repo，用于检查更新)</label>
+            <input type="text" id="editGithubRepo" placeholder="owner/repo" />
           </div>
           <div class="form-group">
-            <label>手动指定本地版本 (留空则自动探测)</label>
-            <input type="text" id="editManualVersion" placeholder="例如: 2.5.0" />
-          </div>
-          <div class="form-group">
-            <label>相对启动路径 (exe / bat)</label>
-            <input type="text" id="editExeRel" placeholder="例如: app.exe" />
-          </div>
-          <div class="form-group">
-            <label>标签 (逗号分隔)</label>
-            <input type="text" id="editTags" placeholder="开源, 效率, Rust" />
+            <label data-i18n="edit_manual_ver">手动覆盖本地版本号（留空则自动探测）</label>
+            <input type="text" id="editManualVersion" placeholder="2.5.0" />
           </div>
           <div class="form-group full">
-            <label>简要概述 (卡片显示)</label>
-            <textarea id="editSummary" rows="2"></textarea>
+            <label data-i18n="edit_exe_rel">主启动程序相对路径</label>
+            <input type="text" id="editExeRel" placeholder="app.exe" />
           </div>
-          <div class="form-group full">
-            <label>详细介绍 (支持分段)</label>
-            <textarea id="editDescription" rows="5"></textarea>
+
+          <div class="form-group full edit-lang-box">
+            <div class="edit-lang-header">
+              <label data-i18n="edit_lang_section">多语言说明内容（点击切换编辑语种）</label>
+              <div class="edit-lang-tabs" id="editLangTabs">
+                <button type="button" class="edit-lang-tab active" data-edit-lang="zh" onclick="switchEditLang('zh')">简体中文</button>
+                <button type="button" class="edit-lang-tab" data-edit-lang="en" onclick="switchEditLang('en')">English</button>
+                <button type="button" class="edit-lang-tab" data-edit-lang="ja" onclick="switchEditLang('ja')">日本語</button>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:10px;">
+              <div class="form-group">
+                <label data-i18n="edit_subtitle">一句话副标题</label>
+                <input type="text" id="editSubtitle" />
+              </div>
+              <div class="form-group">
+                <label data-i18n="edit_tags">标签（用逗号分隔）</label>
+                <input type="text" id="editTags" />
+              </div>
+              <div class="form-group full">
+                <label data-i18n="edit_summary">卡片简短概要</label>
+                <textarea id="editSummary" rows="2"></textarea>
+              </div>
+              <div class="form-group full">
+                <label data-i18n="edit_description">详细介绍</label>
+                <textarea id="editDescription" rows="5"></textarea>
+              </div>
+              <div class="form-group full">
+                <label data-i18n="edit_features">核心亮点功能（每行一条）</label>
+                <textarea id="editFeatures" rows="4"></textarea>
+              </div>
+              <div class="form-group full">
+                <label data-i18n="edit_use_cases">典型适用场景</label>
+                <input type="text" id="editUseCases" />
+              </div>
+            </div>
           </div>
+
           <div class="form-group full">
-            <label>核心亮点 (每行一条)</label>
-            <textarea id="editFeatures" rows="4"></textarea>
-          </div>
-          <div class="form-group full">
-            <label>适用场景</label>
-            <input type="text" id="editUseCases" />
-          </div>
-          <div class="form-group full">
-            <label>个人使用笔记 / 快捷键备忘</label>
-            <textarea id="editNotes" rows="3" placeholder="记录你的配置心得、常用参数或快捷键..."></textarea>
+            <label data-i18n="edit_notes">个人使用笔记 / 快捷键备忘</label>
+            <textarea id="editNotes" rows="3" data-i18n-placeholder="edit_notes_placeholder" placeholder="记录你的配置心得、常用参数或快捷键..."></textarea>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-ghost" onclick="closeModal('editModal')">取消</button>
-          <button type="submit" class="btn btn-primary glow-btn">保存修改</button>
+          <button type="button" class="btn btn-ghost" onclick="closeModal('editModal')" data-i18n="btn_cancel">取消</button>
+          <button type="submit" class="btn btn-primary glow-btn" data-i18n="btn_save">保存修改</button>
         </div>
       </form>
     </div>
@@ -278,25 +297,25 @@
   <!-- AI Prompt & Import Modal -->
   <div class="modal-backdrop hidden" id="aiModal" onclick="closeModalOnBackdrop(event, 'aiModal')">
     <div class="modal ai-modal glass-strong">
-      <button class="modal-close" onclick="closeModal('aiModal')" title="关闭 (ESC)">&times;</button>
+      <button class="modal-close" onclick="closeModal('aiModal')" data-i18n-title="btn_close" title="关闭 (ESC)">&times;</button>
       <div class="ai-modal-header">
-        <div class="ai-badge">WEB AI BRIDGE</div>
-        <h2 class="modal-title" style="margin-bottom:4px">✨ AI 资料补全助手 · <span id="aiAppTitle" class="accent"></span></h2>
-        <p class="form-hint">无需内置 API Key 或 Agent：复制本地软件线索 → 发给任意网页版 AI（ChatGPT / Gemini / DeepSeek / Claude / Kimi）→ 粘贴回复自动解析入库！</p>
+        <div class="ai-badge">WEB AI BRIDGE · ZH / EN / JA</div>
+        <h2 class="modal-title" style="margin-bottom:4px"><span data-i18n="ai_modal_title">✨ AI 三语资料补全助手</span> · <span id="aiAppTitle" class="accent"></span></h2>
+        <p class="form-hint" data-i18n="ai_modal_desc">无需内置 API Key 或 Agent：复制本地软件线索 → 发给任意网页版 AI（ChatGPT / Gemini / DeepSeek / Claude / Kimi）→ AI 同时输出中/英/日三种语言说明 → 粘贴回复自动解析入库！</p>
       </div>
 
       <!-- Step 1 -->
       <div class="ai-step-card">
         <div class="ai-step-head">
           <span class="step-num">STEP 1</span>
-          <strong>复制专属提示词（已自动采集本机 EXE 元数据、目录文件与 README 线索）</strong>
+          <strong data-i18n="ai_step1_title">复制专属三语提示词（已自动采集本机 EXE 元数据、目录文件与 README 线索）</strong>
         </div>
         <div class="ai-clues-bar" id="aiCluesBar"></div>
         <div class="ai-step-actions">
-          <button type="button" class="btn btn-primary glow-btn" id="btnCopyAiPrompt" onclick="copyAiPrompt()">
-            📋 一键复制提示词发给网页版 AI
+          <button type="button" class="btn btn-primary glow-btn" id="btnCopyAiPrompt" onclick="copyAiPrompt()" data-i18n="ai_copy_prompt_btn">
+            📋 一键复制三语提示词发给网页版 AI
           </button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAiPromptPreview()">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAiPromptPreview()" data-i18n="ai_toggle_preview">
             展开 / 收起完整提示词
           </button>
         </div>
@@ -307,18 +326,19 @@
       <div class="ai-step-card">
         <div class="ai-step-head">
           <span class="step-num">STEP 2</span>
-          <strong>粘贴网页版 AI 的完整回复（无需手动删减前后解释文字或代码块标记）</strong>
+          <strong data-i18n="ai_step2_title">粘贴网页版 AI 的完整回复（无需手动删减前后解释文字或代码块标记）</strong>
         </div>
         <textarea
           id="aiReplyInput"
           class="ai-reply-area"
           rows="8"
-          placeholder="直接 Ctrl+V 粘贴 AI 大模型的完整回复，程序会自动从中提取 JSON 并校验每个字段..."
+          data-i18n-placeholder="ai_reply_placeholder"
+          placeholder="直接 Ctrl+V 粘贴 AI 大模型的完整回复，程序会自动从中提取中/英/日三语 JSON 并校验每个字段..."
         ></textarea>
         <div class="ai-step-actions">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="pasteFromClipboard()">📥 从剪贴板粘贴</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="previewAiReply()">🔍 解析并预览提取结果</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="clearAiReply()">清空</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="pasteFromClipboard()" data-i18n="ai_paste_btn">📥 从剪贴板粘贴</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="previewAiReply()" data-i18n="ai_preview_btn">🔍 解析并预览三语提取结果</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="clearAiReply()" data-i18n="ai_clear_btn">清空</button>
         </div>
       </div>
 
@@ -328,18 +348,18 @@
       <div class="ai-import-options">
         <label class="cyber-check">
           <input type="checkbox" id="aiAutoUpdate" checked />
-          <span>保存后自动检查最新版本</span>
+          <span data-i18n="ai_opt_update">保存后自动检查最新版本</span>
         </label>
         <label class="cyber-check">
           <input type="checkbox" id="aiAutoShots" checked />
-          <span>保存后自动抓取并缓存截图</span>
+          <span data-i18n="ai_opt_shots">保存后自动抓取并缓存截图</span>
         </label>
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('aiModal')">取消</button>
-        <button type="button" class="btn btn-primary glow-btn" id="btnImportAi" onclick="importAiReply()">
-          ✅ 提取并保存应用资料
+        <button type="button" class="btn btn-ghost" onclick="closeModal('aiModal')" data-i18n="btn_cancel">取消</button>
+        <button type="button" class="btn btn-primary glow-btn" id="btnImportAi" onclick="importAiReply()" data-i18n="ai_import_btn">
+          ✅ 提取并保存三语资料
         </button>
       </div>
     </div>
@@ -348,36 +368,44 @@
   <!-- Settings Modal -->
   <div class="modal-backdrop hidden" id="settingsModal" onclick="closeModalOnBackdrop(event, 'settingsModal')">
     <div class="modal settings-modal glass-strong">
-      <button class="modal-close" onclick="closeModal('settingsModal')" title="关闭">&times;</button>
-      <h2 class="modal-title">指挥台设置</h2>
+      <button class="modal-close" onclick="closeModal('settingsModal')" data-i18n-title="btn_close" title="关闭">&times;</button>
+      <h2 class="modal-title" data-i18n="settings_title">指挥台设置</h2>
       <form onsubmit="saveSettings(event)">
         <div class="form-group">
-          <label>界面视觉主题</label>
+          <label data-i18n="settings_lang_label">界面语言 / Language / 言語</label>
+          <div class="theme-picker" id="langPicker">
+            <button type="button" class="theme-chip" data-lang-val="zh" onclick="setLanguage('zh')">🇨🇳 简体中文</button>
+            <button type="button" class="theme-chip" data-lang-val="en" onclick="setLanguage('en')">🇺🇸 English</button>
+            <button type="button" class="theme-chip" data-lang-val="ja" onclick="setLanguage('ja')">🇯🇵 日本語</button>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 18px;">
+          <label data-i18n="settings_theme_label">界面视觉主题</label>
           <div class="theme-picker" id="themePicker">
             <button type="button" class="theme-chip" data-theme-val="cyber" onclick="selectTheme('cyber')">
-              <span class="swatch swatch-cyber"></span> 赛博暗夜
+              <span class="swatch swatch-cyber"></span> <span data-i18n="theme_cyber">赛博暗夜</span>
             </button>
             <button type="button" class="theme-chip" data-theme-val="aurora" onclick="selectTheme('aurora')">
-              <span class="swatch swatch-aurora"></span> 极光深蓝
+              <span class="swatch swatch-aurora"></span> <span data-i18n="theme_aurora">极光深蓝</span>
             </button>
             <button type="button" class="theme-chip" data-theme-val="light" onclick="selectTheme('light')">
-              <span class="swatch swatch-light"></span> 晴空玻璃
+              <span class="swatch swatch-light"></span> <span data-i18n="theme_light">晴空玻璃</span>
             </button>
           </div>
         </div>
         <div class="form-group" style="margin-top: 18px;">
-          <label>GitHub Personal Access Token（可选）</label>
-          <input type="password" id="settingsGithubToken" placeholder="ghp_... (不填也可通过 Atom 引擎无限制检查更新)" />
-          <div class="form-hint" id="tokenStatusHint">配置 Token 可提升 GitHub API 额度至 5000 次/小时并获取更完整的 Release Notes。</div>
+          <label data-i18n="settings_gh_label">GitHub Personal Access Token（可选）</label>
+          <input type="password" id="settingsGithubToken" data-i18n-placeholder="settings_gh_ph" placeholder="ghp_... (不填也可通过 Atom 引擎无限制检查更新)" />
+          <div class="form-hint" id="tokenStatusHint"></div>
         </div>
         <div class="form-group" style="margin-top: 18px;">
-          <label>VirusTotal API Key（免费申请，用于站内 70+ 杀毒引擎查杀）</label>
-          <input type="password" id="settingsVtKey" placeholder="粘贴你的 VirusTotal API Key（留空则仅计算 SHA-256 并跳转官网）" />
-          <div class="form-hint" id="vtKeyStatusHint">可在 <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener" style="color:var(--accent-1)">virustotal.com/gui/my-apikey</a> 免费注册获取（每分钟 4 次、每日 500 次查询）。</div>
+          <label data-i18n="settings_vt_label">VirusTotal API Key（可选，用于站内 70+ 杀毒引擎查杀）</label>
+          <input type="password" id="settingsVtKey" data-i18n-placeholder="settings_vt_ph" placeholder="粘贴你的 VirusTotal API Key" />
+          <div class="form-hint" id="vtKeyStatusHint"></div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-ghost" onclick="closeModal('settingsModal')">关闭</button>
-          <button type="submit" class="btn btn-primary glow-btn">保存设置</button>
+          <button type="button" class="btn btn-ghost" onclick="closeModal('settingsModal')" data-i18n="btn_close">关闭</button>
+          <button type="submit" class="btn btn-primary glow-btn" data-i18n="settings_save">保存设置</button>
         </div>
       </form>
     </div>
@@ -429,10 +457,10 @@
       <div class="launcher-manage hidden" id="launcherManageView">
         <div class="launcher-manage-top">
           <div>
-            <div class="launcher-manage-title">自定义启动器 Actions</div>
-            <div class="launcher-manage-sub">在任意应用按 <kbd>Tab</kbd> 或 <kbd>Shift+Enter</kbd> 时自动出现在操作菜单中；支持模板变量。</div>
+            <div class="launcher-manage-title" data-i18n="launcher_manage_title">自定义启动器 Actions</div>
+            <div class="launcher-manage-sub" data-i18n="launcher_manage_sub">在任意应用按 Tab 或 Shift+Enter 时自动出现在操作菜单中；支持模板变量。</div>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleLauncherManageView(false)">← 返回启动器</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleLauncherManageView(false)" data-i18n="launcher_back_btn">← 返回启动器</button>
         </div>
 
         <div class="launcher-existing-actions" id="launcherExistingActions"></div>
@@ -440,87 +468,87 @@
         <form id="launcherActionForm" class="launcher-action-form" onsubmit="saveCustomLauncherAction(event)">
           <input type="hidden" id="laEditId" value="" />
           <div class="la-form-head">
-            <strong id="laFormTitle">➕ 新增自定义 Action</strong>
+            <strong id="laFormTitle" data-i18n="launcher_form_add">➕ 新增自定义 Action</strong>
             <div class="la-presets">
-              <span class="la-presets-label">快速套用：</span>
-              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('vscode')">VS Code 打开目录</button>
-              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('cmd')">CMD 打开目录</button>
-              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('google')">Google 搜索</button>
-              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('copy_cd')">复制 cd 命令</button>
+              <span class="la-presets-label" data-i18n="launcher_presets_label">快速套用：</span>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('vscode')" data-i18n="launcher_preset_vscode">VS Code 打开目录</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('cmd')" data-i18n="launcher_preset_cmd">CMD 打开目录</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('google')" data-i18n="launcher_preset_google">Google 搜索</button>
+              <button type="button" class="la-preset-btn" onclick="applyLauncherActionPreset('copy_cd')" data-i18n="launcher_preset_copy_cd">复制 cd 命令</button>
             </div>
           </div>
 
           <div class="la-grid">
             <div class="form-group">
-              <label>名称 *</label>
-              <input id="laName" required placeholder="例如：用 VS Code 打开目录" />
+              <label data-i18n="la_name">名称 *</label>
+              <input id="laName" required data-i18n-placeholder="la_name_ph" placeholder="例如：用 VS Code 打开目录" />
             </div>
             <div class="form-group la-icon-col">
-              <label>图标</label>
+              <label data-i18n="la_icon">图标</label>
               <input id="laIcon" value="⚡" maxlength="4" placeholder="⚡" />
             </div>
             <div class="form-group">
-              <label>动作类型</label>
+              <label data-i18n="la_type">动作类型</label>
               <select id="laType" onchange="onLauncherActionTypeChange()">
-                <option value="command">本地命令 / 程序 (command)</option>
-                <option value="url">打开网页链接 (url)</option>
-                <option value="copy">复制文本到剪贴板 (copy)</option>
+                <option value="command" data-i18n="la_type_cmd">本地命令 / 程序 (command)</option>
+                <option value="url" data-i18n="la_type_url">打开网页链接 (url)</option>
+                <option value="copy" data-i18n="la_type_copy">复制文本到剪贴板 (copy)</option>
               </select>
             </div>
             <div class="form-group">
-              <label>适用范围</label>
+              <label data-i18n="la_scope">适用范围</label>
               <select id="laOnlyWhen">
-                <option value="always">全部应用</option>
-                <option value="has_exe">仅含主程序 (.exe)</option>
-                <option value="has_homepage">仅含官网/仓库链接</option>
+                <option value="always" data-i18n="la_scope_all">全部应用</option>
+                <option value="has_exe" data-i18n="la_scope_exe">仅含主程序 (.exe)</option>
+                <option value="has_homepage" data-i18n="la_scope_home">仅含官网/仓库链接</option>
               </select>
             </div>
 
             <div class="form-group full" id="laFieldCommand">
               <div class="la-subgrid">
                 <div class="form-group">
-                  <label>可执行程序 (executable) *</label>
-                  <input id="laExecutable" placeholder="例如：powershell.exe / code / {exe} / C:\...\tool.exe" />
+                  <label data-i18n="la_exe">可执行程序 (executable) *</label>
+                  <input id="laExecutable" data-i18n-placeholder="la_exe_ph" placeholder="例如：powershell.exe / code / {exe} / C:\...\tool.exe" />
                 </div>
                 <div class="form-group">
-                  <label>启动参数 (args)</label>
-                  <input id="laArgs" placeholder='例如："{dir}" 或 /c start "" "{exe}"' />
+                  <label data-i18n="la_args">启动参数 (args)</label>
+                  <input id="laArgs" data-i18n-placeholder="la_args_ph" placeholder='例如："{dir}" 或 /c start "" "{exe}"' />
                 </div>
               </div>
               <div class="la-subgrid" style="margin-top:8px">
                 <div class="form-group">
-                  <label>工作目录 (cwd)</label>
+                  <label data-i18n="la_cwd">工作目录 (cwd)</label>
                   <input id="laCwd" value="{dir}" placeholder="{dir}" />
                 </div>
                 <div class="la-checks">
-                  <label class="cyber-check"><input type="checkbox" id="laRunAdmin" /><span>管理员提权 (UAC)</span></label>
-                  <label class="cyber-check"><input type="checkbox" id="laTerminal" /><span>新终端窗口运行</span></label>
+                  <label class="cyber-check"><input type="checkbox" id="laRunAdmin" /><span data-i18n="la_admin">管理员提权 (UAC)</span></label>
+                  <label class="cyber-check"><input type="checkbox" id="laTerminal" /><span data-i18n="la_terminal">新终端窗口运行</span></label>
                 </div>
               </div>
             </div>
 
             <div class="form-group full hidden" id="laFieldUrl">
-              <label>URL 模板 *</label>
-              <input id="laUrl" placeholder="例如：https://www.google.com/search?q={name}+portable" />
+              <label data-i18n="la_url">URL 模板 *</label>
+              <input id="laUrl" data-i18n-placeholder="la_url_ph" placeholder="例如：https://www.google.com/search?q={name}+portable" />
             </div>
 
             <div class="form-group full hidden" id="laFieldCopy">
-              <label>复制文本模板 *</label>
-              <input id="laText" placeholder='例如：cd /d "{dir}"' />
+              <label data-i18n="la_text">复制文本模板 *</label>
+              <input id="laText" data-i18n-placeholder="la_text_ph" placeholder='例如：cd /d "{dir}"' />
             </div>
 
             <div class="form-group">
-              <label>副标题说明（可选）</label>
-              <input id="laSubtitle" placeholder="支持变量，如：在 {dir} 启动" />
+              <label data-i18n="la_sub">副标题说明（可选）</label>
+              <input id="laSubtitle" data-i18n-placeholder="la_sub_ph" placeholder="支持变量，如：在 {dir} 启动" />
             </div>
             <div class="form-group">
-              <label>检索关键词（逗号分隔）</label>
-              <input id="laKeywords" placeholder="例如：vscode, code, edit, 编辑" />
+              <label data-i18n="la_kw">检索关键词（逗号分隔）</label>
+              <input id="laKeywords" data-i18n-placeholder="la_kw_ph" placeholder="例如：vscode, code, edit, 编辑" />
             </div>
           </div>
 
           <div class="la-vars-bar">
-            <span>可用变量（点击插入）：</span>
+            <span data-i18n="la_vars">可用变量（点击插入）：</span>
             <button type="button" class="la-var-chip" onclick="insertLauncherVar('{exe}')">{exe}</button>
             <button type="button" class="la-var-chip" onclick="insertLauncherVar('{exe_name}')">{exe_name}</button>
             <button type="button" class="la-var-chip" onclick="insertLauncherVar('{dir}')">{dir}</button>
@@ -531,8 +559,8 @@
           </div>
 
           <div class="la-form-footer">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="resetLauncherActionForm()">重置表单</button>
-            <button type="submit" class="btn btn-primary btn-sm glow-btn" id="laSubmitBtn">保存自定义 Action</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetLauncherActionForm()" data-i18n="la_reset">重置表单</button>
+            <button type="submit" class="btn btn-primary btn-sm glow-btn" id="laSubmitBtn" data-i18n="la_save_new">保存自定义 Action</button>
           </div>
         </form>
       </div>
@@ -545,6 +573,7 @@
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>
 
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

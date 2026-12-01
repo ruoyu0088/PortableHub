@@ -20,31 +20,68 @@ CAT_ALIAS_MAP = {
     "图像": "creative",
     "3d": "creative",
     "cad": "creative",
+    "creative": "creative",
+    "design": "creative",
+    "クリエイティブ": "creative",
+    "デザイン": "creative",
     "效率工具": "productivity",
     "效率": "productivity",
     "工具": "productivity",
+    "productivity": "productivity",
+    "efficiency": "productivity",
+    "効率化": "productivity",
+    "生産性": "productivity",
     "办公文档": "office",
     "办公": "office",
     "文档": "office",
+    "office": "office",
+    "document": "office",
+    "オフィス": "office",
+    "文書": "office",
     "音视频媒体": "media",
     "音视频": "media",
     "多媒体": "media",
     "媒体": "media",
     "影音": "media",
+    "media": "media",
+    "audio": "media",
+    "video": "media",
+    "マルチメディア": "media",
+    "メディア": "media",
     "游戏与串流": "gaming",
     "游戏": "gaming",
     "模拟器": "gaming",
+    "gaming": "gaming",
+    "game": "gaming",
+    "emulator": "gaming",
+    "ゲーム": "gaming",
+    "エミュレータ": "gaming",
     "开发与脚本": "dev",
     "开发": "dev",
     "编程": "dev",
     "开发者": "dev",
+    "development": "dev",
+    "developer": "dev",
+    "programming": "dev",
+    "開発": "dev",
+    "スクリプト": "dev",
     "系统维护": "system",
     "系统": "system",
     "维护": "system",
+    "system": "system",
+    "utilities": "system",
+    "utility": "system",
+    "システム": "system",
     "网络与远程": "network",
     "网络": "network",
     "远程": "network",
+    "network": "network",
+    "remote": "network",
+    "ネットワーク": "network",
+    "リモート": "network",
 }
+
+SUPPORTED_LANGS = ("zh", "en", "ja")
 
 
 def _strip_html(raw: str) -> str:
@@ -141,65 +178,88 @@ def collect_local_clues(app: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def build_ai_prompt(app: Dict[str, Any]) -> Dict[str, Any]:
-    """Generate a copy-paste-ready prompt for Web LLMs."""
+def build_ai_prompt(app: Dict[str, Any], lang: str = "zh") -> Dict[str, Any]:
+    """Generate a copy-paste-ready prompt asking any Web LLM for trilingual (zh/en/ja) software metadata."""
     clues = collect_local_clues(app)
-    cat_list = " / ".join(f'{c["id"]}({c["name"]})' for c in get_categories() if c["id"] != "all")
+    cat_list = " / ".join(
+        f'{c["id"]}({c.get("name_i18n", {}).get("zh", c["name"])} / {c.get("name_i18n", {}).get("en", c["id"])} / {c.get("name_i18n", {}).get("ja", c["name"])})'
+        for c in get_categories()
+        if c["id"] != "all"
+    )
 
     clue_lines = [
-        f"- 目录/文件名: {clues['folder']}",
-        f"- 主程序文件: {clues['exe_rel'] or '未知'}",
-        f"- 探测到的本地版本: {clues['local_version'] or '未知'}",
-        f"- 体积与文件数: {clues['size_human']} ({clues['file_count']} 个文件)",
+        f"- Folder / File: {clues['folder']}",
+        f"- Primary Executable: {clues['exe_rel'] or 'Unknown'}",
+        f"- Detected Local Version: {clues['local_version'] or 'Unknown'}",
+        f"- Size & File Count: {clues['size_human']} ({clues['file_count']} files)",
     ]
     if clues["pe_info"]:
-        pe_str = ", ".join(f"{k}={v}" for k, v in clues["pe_info"].items() if k in ("ProductName", "FileDescription", "CompanyName", "ProductVersion"))
+        pe_str = ", ".join(
+            f"{k}={v}"
+            for k, v in clues["pe_info"].items()
+            if k in ("ProductName", "FileDescription", "CompanyName", "ProductVersion")
+        )
         if pe_str:
-            clue_lines.append(f"- Windows EXE 元数据: {pe_str}")
+            clue_lines.append(f"- Windows EXE Metadata: {pe_str}")
     if clues["top_dirs"]:
-        clue_lines.append(f"- 子目录: {', '.join(clues['top_dirs'])}")
+        clue_lines.append(f"- Subdirectories: {', '.join(clues['top_dirs'])}")
     if clues["top_files"]:
-        clue_lines.append(f"- 顶层文件: {', '.join(clues['top_files'])}")
+        clue_lines.append(f"- Top-level Files: {', '.join(clues['top_files'])}")
     if clues["doc_snippets"]:
-        clue_lines.append("- 本地文档摘录:\n" + "\n\n".join(clues["doc_snippets"]))
+        clue_lines.append("- Local Doc Snippets:\n" + "\n\n".join(clues["doc_snippets"]))
 
     clues_block = "\n".join(clue_lines)
 
-    prompt = f"""请帮我识别下面这款 Windows 免安装便携软件，并生成一份详尽的中文软件档案，严格按照下方的 JSON 格式返回（放到 ```json ... ``` 代码块中，不要在 JSON 内部写注释或尾随逗号）。
+    intro_map = {
+        "en": (
+            "Please identify the Windows portable application below and generate a complete **trilingual** profile "
+            "simultaneously in **Simplified Chinese (`zh`)**, **English (`en`)**, and **Japanese (`ja`)**. "
+            "Return strictly valid JSON inside a ```json ... ``` code block (no comments, no trailing commas)."
+        ),
+        "ja": (
+            "以下の Windows ポータブルアプリケーションを特定し、**簡体字中国語 (`zh`)・英語 (`en`)・日本語 (`ja`) の3言語同時**で"
+            "詳細なソフトウェア情報を生成してください。コメントや末尾カンマを含まない厳密な JSON を ```json ... ``` コードブロックで返してください。"
+        ),
+        "zh": (
+            "请帮我识别下面这款 Windows 免安装便携软件，并**同时生成简体中文 (`zh`)、英文 (`en`)、日文 (`ja`) 三种语言**的详尽软件档案，"
+            "严格按照下方的 JSON 格式返回（放到 ```json ... ``` 代码块中，不要在 JSON 内部写注释或尾随逗号）。"
+        ),
+    }
+    intro = intro_map.get(lang, intro_map["zh"])
 
-【本地软件线索】
+    prompt = f"""{intro}
+
+【Local App Clues / 本地线索 / ローカル情報】
 {clues_block}
 
-【字段要求】
-1. `name`: 软件官方规范名称（中英文皆可，如 "Blender"）。
-2. `subtitle`: 一句话炫酷定位副标题（15-30字，中文）。
-3. `category`: 必须从以下枚举值中严格选一个英文 ID：
+【Field Requirements / 字段要求】
+1. `name`: Official canonical name (e.g. "Blender", "Visual Studio Code").
+2. `category`: Must strictly pick ONE English ID from:
    {cat_list}
-4. `tags`: 3-6 个简短中文/英文特色标签数组（如 ["3D建模", "渲染", "动画", "开源"]）。
-5. `homepage`: 官方网站 URL（完整 https:// 链接）。
-6. `repo_url`: 开源仓库或项目主页 URL（如 GitHub / GitLab / Gitea 链接）。
-7. `github_repo`: 如果该项目在 GitHub 上发布 Release，请填 `"owner/repo"`（如 `"blender/blender"` 仅当 GitHub 有 Releases 时填，否则留空字符串 `""`）。
-8. `update_source`: 最新版本检查方式，可选：
-   - `"github_release"`: GitHub 仓库有正式 Releases 或版本 Tags（需填 `github_repo`，如 `"blender/blender"` 等官方镜像仓库也支持自动取最高版本 Tag）
-   - `"web_regex"`: 官网下载页或官方公开 API/索引页可直接正则提取版本号（需填 `update_url` 和 Python 正则 `update_regex`，且必须包含 1 个捕获组提取版本号；若官网有 Cloudflare 拦截，优先填写官方公开 API 或镜像下载目录页）
-   - `"none"`: 无法自动检测
-9. `update_url`: 当 `update_source` 为 `"web_regex"` 时填写官网下载页 URL，否则留空 `""`。
-10. `update_regex`: 当 `update_source` 为 `"web_regex"` 时填写用于匹配最新版本号的正则（带 1 个捕获组），否则留空 `""`。
-11. `license`: 开源协议或授权类型（如 "GPL-3.0"、"MIT"、"Freeware"）。
-12. `tech_stack`: 主要技术栈（如 "C / C++ / Python / Cycles / Vulkan"）。
-13. `summary`: 80-130 字精炼中文概要（用于卡片展示）。
-14. `description`: 220-400 字详细中文介绍（可分 2 段，用 `\\n\\n` 换行，突出定位、核心架构与优势）。
-15. `features`: 4-6 条具体核心功能亮点（字符串数组，每条 20-45 字）。
-16. `use_cases`: 一句话概括典型适用场景。
-17. `remote_screenshots`: 1-3 个可公开访问的软件界面截图或官方宣传图 URL 数组（优先官网截图 PNG/JPG/WebP，或在 GitHub 仓库时填 `"https://opengraph.githubassets.com/1/owner/repo"`）。
+3. `homepage`: Official website URL (full `https://` link).
+4. `repo_url`: Source repository or project page URL (GitHub / GitLab / Gitea).
+5. `github_repo`: `"owner/repo"` if the project publishes GitHub Releases or version Tags; otherwise `""`.
+6. `update_source`: One of `"github_release"`, `"web_regex"`, or `"none"`.
+   - `"github_release"`: GitHub Releases or version Tags (requires `github_repo`).
+   - `"web_regex"`: Direct HTML/API version extraction (requires `update_url` and Python regex `update_regex` with 1 capture group).
+   - `"none"`: Cannot auto-check.
+7. `update_url` & `update_regex`: Fill when `update_source == "web_regex"`, else `""`.
+8. `license`: License type (e.g. `"GPL-3.0"`, `"MIT"`, `"Freeware"`).
+9. `tech_stack`: Core tech stack (e.g. `"C++ / Qt6 / Vulkan"`).
+10. `remote_screenshots`: 1-3 publicly accessible screenshot/banner URLs (official PNG/JPG/WebP, or `"https://opengraph.githubassets.com/1/owner/repo"`).
+11. `i18n`: **MUST contain ALL THREE language blocks: `"zh"` (Simplified Chinese), `"en"` (English), and `"ja"` (Japanese)**! Each language block must include:
+   - `subtitle`: Crisp one-line tagline (zh: 15-30 chars, en: 6-14 words, ja: 18-36 chars).
+   - `summary`: Concise overview for card display (zh: 80-130 chars, en: 25-45 words, ja: 80-140 chars).
+   - `description`: Detailed introduction (2 paragraphs separated by `\\n\\n`, covering positioning, architecture, and strengths).
+   - `features`: Array of 4-6 concrete feature highlights.
+   - `use_cases`: One sentence summarizing typical use cases.
+   - `tags`: Array of 3-6 concise localized tags.
 
-请直接输出完整 JSON 代码块：
+Output the complete JSON code block directly:
 ```json
 {{
   "name": "",
-  "subtitle": "",
   "category": "creative",
-  "tags": [],
   "homepage": "",
   "repo_url": "",
   "github_repo": "",
@@ -208,11 +268,33 @@ def build_ai_prompt(app: Dict[str, Any]) -> Dict[str, Any]:
   "update_regex": "",
   "license": "",
   "tech_stack": "",
-  "summary": "",
-  "description": "",
-  "features": [],
-  "use_cases": "",
-  "remote_screenshots": []
+  "remote_screenshots": [],
+  "i18n": {{
+    "zh": {{
+      "subtitle": "",
+      "summary": "",
+      "description": "",
+      "features": [],
+      "use_cases": "",
+      "tags": []
+    }},
+    "en": {{
+      "subtitle": "",
+      "summary": "",
+      "description": "",
+      "features": [],
+      "use_cases": "",
+      "tags": []
+    }},
+    "ja": {{
+      "subtitle": "",
+      "summary": "",
+      "description": "",
+      "features": [],
+      "use_cases": "",
+      "tags": []
+    }}
+  }}
 }}
 ```"""
 
@@ -329,10 +411,53 @@ def _infer_github_repo(url: str) -> str:
     return ""
 
 
+def _parse_tags(raw_tags: Any) -> List[str]:
+    if raw_tags is None:
+        return []
+    if isinstance(raw_tags, str):
+        tags = [t.strip() for t in re.split(r"[,，、;；]", raw_tags) if t.strip()]
+    elif isinstance(raw_tags, list):
+        tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+    else:
+        tags = []
+    return tags[:8]
+
+
+def _parse_features(raw_feats: Any) -> List[str]:
+    if raw_feats is None:
+        return []
+    if isinstance(raw_feats, str):
+        feats = [f.strip(" -•▸*").strip() for f in raw_feats.splitlines() if f.strip()]
+    elif isinstance(raw_feats, list):
+        feats = [str(f).strip() for f in raw_feats if str(f).strip()]
+    else:
+        feats = []
+    return feats[:10]
+
+
+def _extract_lang_block(raw_block: Any) -> Dict[str, Any]:
+    if not isinstance(raw_block, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for k in ("subtitle", "summary", "description", "use_cases"):
+        if k in raw_block and raw_block[k] is not None:
+            v = str(raw_block[k]).strip()
+            if v:
+                out[k] = v
+    tags = _parse_tags(raw_block.get("tags"))
+    if tags:
+        out["tags"] = tags
+    feats = _parse_features(raw_block.get("features"))
+    if feats:
+        out["features"] = feats
+    return out
+
+
 def extract_ai_fields(raw_text: str) -> Dict[str, Any]:
     """
-    Parse and sanitize LLM output into clean PortableHub app fields.
-    Returns: {"fields": {...}, "warnings": [...], "field_count": int}
+    Parse and sanitize LLM output into clean PortableHub app fields (supports both
+    trilingual `i18n: {zh, en, ja}` JSON and legacy single-language JSON).
+    Returns: {"fields": {...}, "warnings": [...], "field_count": int, "i18n_langs": [...]}
     """
     if not raw_text or not raw_text.strip():
         raise ValueError("粘贴内容为空")
@@ -371,29 +496,47 @@ def extract_ai_fields(raw_text: str) -> Dict[str, Any]:
         else:
             warnings.append(f"无法识别分类 '{data['category']}'，已保持原分类")
 
-    # Tags
-    if "tags" in data and data["tags"] is not None:
-        raw_tags = data["tags"]
-        if isinstance(raw_tags, str):
-            tags = [t.strip() for t in re.split(r"[,，、;；]", raw_tags) if t.strip()]
-        elif isinstance(raw_tags, list):
-            tags = [str(t).strip() for t in raw_tags if str(t).strip()]
-        else:
-            tags = []
-        if tags:
-            fields["tags"] = tags[:8]
+    # Top-level tags & features (legacy single-language support)
+    top_tags = _parse_tags(data.get("tags"))
+    if top_tags:
+        fields["tags"] = top_tags
+    top_feats = _parse_features(data.get("features"))
+    if top_feats:
+        fields["features"] = top_feats
 
-    # Features
-    if "features" in data and data["features"] is not None:
-        raw_feats = data["features"]
-        if isinstance(raw_feats, str):
-            feats = [f.strip(" -•▸*").strip() for f in raw_feats.splitlines() if f.strip()]
-        elif isinstance(raw_feats, list):
-            feats = [str(f).strip() for f in raw_feats if str(f).strip()]
-        else:
-            feats = []
-        if feats:
-            fields["features"] = feats[:10]
+    # Trilingual i18n block (zh / en / ja)
+    i18n_out: Dict[str, Dict[str, Any]] = {}
+    raw_i18n = data.get("i18n")
+    if isinstance(raw_i18n, dict):
+        lang_aliases = {
+            "zh": ("zh", "zh-cn", "zh_cn", "cn", "chinese"),
+            "en": ("en", "en-us", "en_us", "english"),
+            "ja": ("ja", "jp", "ja-jp", "ja_jp", "japanese"),
+        }
+        low_map = {str(k).strip().lower(): v for k, v in raw_i18n.items()}
+        for target_lang, aliases in lang_aliases.items():
+            for al in aliases:
+                if al in low_map:
+                    blk = _extract_lang_block(low_map[al])
+                    if blk:
+                        i18n_out[target_lang] = blk
+                    break
+
+    # Backfill zh block from top-level fields if legacy reply had no i18n.zh
+    top_loc = _extract_lang_block(fields)
+    if top_loc and "zh" not in i18n_out:
+        i18n_out["zh"] = top_loc
+
+    # Sync primary top-level fields from zh (or first available language) for backward compatibility
+    if i18n_out:
+        fields["i18n"] = i18n_out
+        primary = i18n_out.get("zh") or i18n_out.get("en") or i18n_out.get("ja") or {}
+        for k in ("subtitle", "summary", "description", "use_cases", "tags", "features"):
+            if k in primary and not fields.get(k):
+                fields[k] = primary[k]
+        missing_langs = [lg for lg in SUPPORTED_LANGS if lg not in i18n_out]
+        if missing_langs and isinstance(raw_i18n, dict):
+            warnings.append(f"AI 回复缺少部分语言字段: {', '.join(missing_langs)}")
 
     # Normalize github_repo if full URL was pasted into github_repo
     if fields.get("github_repo"):
@@ -459,4 +602,5 @@ def extract_ai_fields(raw_text: str) -> Dict[str, Any]:
         "fields": fields,
         "warnings": warnings,
         "field_count": len(fields),
+        "i18n_langs": sorted(i18n_out.keys()),
     }

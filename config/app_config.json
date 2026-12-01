@@ -3,54 +3,63 @@
     {
       "id": "all",
       "name": "全部应用",
+      "name_i18n": { "zh": "全部应用", "en": "All Apps", "ja": "すべて" },
       "icon": "grid",
       "color": "#00f0ff"
     },
     {
       "id": "creative",
       "name": "创意设计",
+      "name_i18n": { "zh": "创意设计", "en": "Creative & Design", "ja": "クリエイティブ" },
       "icon": "palette",
       "color": "#ff2e93"
     },
     {
       "id": "productivity",
       "name": "效率工具",
+      "name_i18n": { "zh": "效率工具", "en": "Productivity", "ja": "効率化ツール" },
       "icon": "zap",
       "color": "#00f0ff"
     },
     {
       "id": "office",
       "name": "办公文档",
+      "name_i18n": { "zh": "办公文档", "en": "Office & Docs", "ja": "オフィス・文書" },
       "icon": "file-text",
       "color": "#38bdf8"
     },
     {
       "id": "media",
       "name": "音视频媒体",
+      "name_i18n": { "zh": "音视频媒体", "en": "Audio & Video", "ja": "マルチメディア" },
       "icon": "music",
       "color": "#a855f7"
     },
     {
       "id": "gaming",
       "name": "游戏与串流",
+      "name_i18n": { "zh": "游戏与串流", "en": "Gaming & Streaming", "ja": "ゲーム・配信" },
       "icon": "gamepad",
       "color": "#f59e0b"
     },
     {
       "id": "dev",
       "name": "开发与脚本",
+      "name_i18n": { "zh": "开发与脚本", "en": "Dev & Scripting", "ja": "開発・スクリプト" },
       "icon": "terminal",
       "color": "#10b981"
     },
     {
       "id": "system",
       "name": "系统维护",
+      "name_i18n": { "zh": "系统维护", "en": "System & Utilities", "ja": "システム管理" },
       "icon": "shield",
       "color": "#f97316"
     },
     {
       "id": "network",
       "name": "网络与远程",
+      "name_i18n": { "zh": "网络与远程", "en": "Network & Remote", "ja": "ネットワーク" },
       "icon": "globe",
       "color": "#06b6d4"
     }

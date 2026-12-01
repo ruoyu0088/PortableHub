@@ -3,7 +3,17 @@
     {
       "id": "run_as_admin",
       "name": "以管理员身份运行",
+      "name_i18n": {
+        "zh": "以管理员身份运行",
+        "en": "Run as Administrator",
+        "ja": "管理者として実行"
+      },
       "subtitle": "提权 (UAC) 运行 {exe_name}",
+      "subtitle_i18n": {
+        "zh": "提权 (UAC) 运行 {exe_name}",
+        "en": "Launch {exe_name} elevated (UAC)",
+        "ja": "{exe_name} を管理者権限 (UAC) で起動"
+      },
       "icon": "🛡️",
       "type": "command",
       "executable": "{exe}",
@@ -11,12 +21,22 @@
       "cwd": "{dir}",
       "run_as_admin": true,
       "only_when": "has_exe",
-      "keywords": ["admin", "sudo", "uac", "管理员", "提权"]
+      "keywords": ["admin", "sudo", "uac", "管理员", "提权", "管理者"]
     },
     {
       "id": "open_terminal",
       "name": "在终端中打开目录",
+      "name_i18n": {
+        "zh": "在终端中打开目录",
+        "en": "Open Folder in Terminal",
+        "ja": "ターミナルでフォルダを開く"
+      },
       "subtitle": "在 {dir} 启动 PowerShell",
+      "subtitle_i18n": {
+        "zh": "在 {dir} 启动 PowerShell",
+        "en": "Start PowerShell in {dir}",
+        "ja": "{dir} で PowerShell を起動"
+      },
       "icon": "💻",
       "type": "command",
       "executable": "powershell.exe",
@@ -24,17 +44,27 @@
       "cwd": "{dir}",
       "terminal": true,
       "only_when": "always",
-      "keywords": ["term", "terminal", "cmd", "powershell", "ps", "wt", "终端", "命令行"]
+      "keywords": ["term", "terminal", "cmd", "powershell", "ps", "wt", "终端", "命令行", "ターミナル"]
     },
     {
       "id": "open_homepage",
       "name": "打开官网 / 仓库主页",
+      "name_i18n": {
+        "zh": "打开官网 / 仓库主页",
+        "en": "Open Homepage / Repository",
+        "ja": "公式サイト / リポジトリを開く"
+      },
       "subtitle": "{homepage}",
+      "subtitle_i18n": {
+        "zh": "{homepage}",
+        "en": "{homepage}",
+        "ja": "{homepage}"
+      },
       "icon": "🌐",
       "type": "url",
       "url": "{homepage}",
       "only_when": "has_homepage",
-      "keywords": ["web", "home", "homepage", "github", "site", "官网", "主页"]
+      "keywords": ["web", "home", "homepage", "github", "site", "官网", "主页", "公式", "サイト"]
     }
   ]
 }
