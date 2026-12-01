@@ -477,6 +477,33 @@
         "en": "Downloads the latest KuroCat-*-x64-setup.exe from GitHub Releases without ever executing it, silently unpacks KuroCat.exe via 7-Zip (filtering $PLUGINSDIR & uninstall.exe), and safely replaces the local binary.",
         "ja": "GitHub Releases から最新の KuroCat-*-x64-setup.exe をダウンロード後、インストーラを実行せず 7-Zip で静かに解凍し、KuroCat.exe のみを安全に差し替えます。"
       }
+    },
+    "phonebox": {
+      "match_tokens": [
+        "exe:phoneboxagent",
+        "pe:phonebox",
+        "dir:phonebox"
+      ],
+      "source_type": "github_asset",
+      "github_repo": "ersinkoc/phonebox",
+      "asset_regex": "^PhoneBoxAgent-[\\d.]+-win-x64\\.zip$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": [
+        "config.json",
+        "data",
+        "logs",
+        "certs",
+        "*.db",
+        "*.sqlite",
+        "appsettings.Local.json"
+      ],
+      "notes": "从 GitHub Releases 下载最新非安装便携版 PhoneBoxAgent-*-win-x64.zip 解压替换，自动保留本地 config.json、data、logs 与数据库文件。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新非安装便携版 PhoneBoxAgent-*-win-x64.zip 解压替换，自动保留本地 config.json、data、logs 与数据库文件。",
+        "en": "Downloads and extracts the latest portable PhoneBoxAgent-*-win-x64.zip from GitHub Releases while preserving local config.json, data, logs, certs, and database files.",
+        "ja": "GitHub Releases から最新のポータブル版 PhoneBoxAgent-*-win-x64.zip を展開更新し、ローカルの config.json・data・logs・データベースを自動保護します。"
+      }
     }
   }
 }
