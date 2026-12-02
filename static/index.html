@@ -74,6 +74,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
           <span data-i18n="btn_scan_new">扫描新增</span>
         </button>
+        <button class="btn btn-ghost" id="btnMergeI18n" onclick="openMergeModal()" data-i18n-title="btn_merge_i18n_title" title="合并另一台电脑导出的软件信息 JSON，并生成 AI 批量多语言翻译 Prompt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+          <span data-i18n="btn_merge_i18n">合并/翻译</span>
+        </button>
         <button class="btn btn-icon" id="btnRescan" onclick="rescanApps()" data-i18n-title="btn_rescan_title" title="全量重新扫描：刷新全部版本、体积、图标并清理已删除软件">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
         </button>
@@ -419,6 +423,116 @@
 
   <!-- Hidden Upload Input -->
   <input type="file" id="screenshotFileInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="handleScreenshotUpload(event)" />
+
+  <!-- Merge Software JSON & AI Batch i18n Modal -->
+  <div class="modal-backdrop hidden" id="mergeModal" onclick="closeModalOnBackdrop(event, 'mergeModal')">
+    <div class="modal merge-modal glass-strong">
+      <button class="modal-close" onclick="closeModal('mergeModal')" data-i18n-title="btn_close" title="关闭">&times;</button>
+      <div class="ai-modal-header">
+        <div class="ai-badge">JSON MERGE & BATCH I18N</div>
+        <h2 class="modal-title" style="margin-bottom:4px" data-i18n="merge_modal_title">🔀 跨电脑信息合并 & AI 批量多语言翻译</h2>
+        <p class="form-hint" data-i18n="merge_modal_desc">从另一台电脑导入 apps_db.json 或 catalog.json，安全合并软件资料（绝不覆盖本机路径与 Token），并为缺失英文/日文的条目一键生成 AI 批量翻译 Prompt。</p>
+      </div>
+
+      <div class="merge-tabs">
+        <button type="button" class="merge-tab active" id="mergeTabBtnImport" onclick="switchMergeTab('import')" data-i18n="merge_tab_import">1. 导入并合并 JSON</button>
+        <button type="button" class="merge-tab" id="mergeTabBtnTranslate" onclick="switchMergeTab('translate')">
+          <span data-i18n="merge_tab_translate">2. AI 批量多语言翻译</span>
+          <span class="merge-tab-count hidden" id="mergeMissingBadge">0</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Import & Merge -->
+      <div id="mergePanelImport" class="merge-panel">
+        <div class="merge-dropzone" id="mergeDropzone" onclick="document.getElementById('mergeJsonFileInput').click()">
+          <div class="merge-drop-icon">📂</div>
+          <div class="merge-drop-title" id="mergeFileLabel" data-i18n="merge_pick_title">点击选择或拖拽软件信息 JSON 文件</div>
+          <div class="merge-drop-hint" data-i18n="merge_pick_hint">自动识别另一台电脑的 data/apps_db.json 或 config/catalog.json</div>
+        </div>
+        <input type="file" id="mergeJsonFileInput" accept=".json,application/json" class="hidden" onchange="handleMergeFileSelect(event)" />
+
+        <div class="merge-options-bar">
+          <div class="form-group" style="flex:1;min-width:240px;">
+            <label data-i18n="merge_mode_label">合并策略</label>
+            <select id="mergeModeSelect" onchange="refreshMergePreview()">
+              <option value="fill_missing" data-i18n="merge_mode_fill">补充新增与缺失项（推荐，保留本机已有资料）</option>
+              <option value="prefer_incoming" data-i18n="merge_mode_incoming">以导入文件优先覆盖简介与元信息（保留本机已有英/日翻译）</option>
+              <option value="new_only" data-i18n="merge_mode_new">仅导入本机知识库中不存在的新软件</option>
+            </select>
+          </div>
+          <div class="merge-target-checks">
+            <label class="cyber-check">
+              <input type="checkbox" id="mergeTargetCatalog" checked />
+              <span data-i18n="merge_target_cat">写入共享知识库 config/catalog.json（推荐：所有电脑共享）</span>
+            </label>
+            <label class="cyber-check">
+              <input type="checkbox" id="mergeTargetLocalDb" checked />
+              <span data-i18n="merge_target_db">同步更新本机已安装的匹配软件 data/apps_db.json</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="mergePreviewArea" class="hidden">
+          <div class="merge-summary-bar">
+            <span id="mergeSummaryText"></span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectMergeItems('changed')" data-i18n="merge_select_changed">全选新增/变更项</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectMergeItems('none')" data-i18n="merge_select_none">取消全选</button>
+            </div>
+          </div>
+          <div class="merge-items-list" id="mergeItemsList"></div>
+          <div class="modal-footer" style="margin-top:12px;">
+            <button type="button" class="btn btn-ghost" onclick="closeModal('mergeModal')" data-i18n="btn_close">关闭</button>
+            <button type="button" class="btn btn-primary glow-btn" id="btnApplyMerge" onclick="applyMergeNow()" data-i18n="merge_btn_apply">✅ 执行安全合并（自动备份）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Batch AI Translation -->
+      <div id="mergePanelTranslate" class="merge-panel hidden">
+        <div class="tr-toolbar">
+          <div id="trStatusBanner" class="tr-status-banner"></div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="loadMissingTranslations()" data-i18n="tr_refresh_btn">🔄 重新扫描缺失翻译</button>
+        </div>
+
+        <div id="trWorkArea" class="hidden">
+          <div class="tr-batch-controls">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="form-hint" data-i18n="tr_batch_size">每批数量</span>
+              <select id="trBatchSize" class="cyber-select" style="height:32px;padding:0 10px;" onchange="onTrBatchSizeChange()">
+                <option value="8">8</option>
+                <option value="12" selected>12</option>
+                <option value="20">20</option>
+                <option value="0" data-i18n="tr_batch_all">全部</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnTrPrev" onclick="shiftTrBatch(-1)" data-i18n="tr_prev_batch">← 上一批</button>
+              <span id="trBatchLabel" class="tr-batch-label"></span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnTrNext" onclick="shiftTrBatch(1)" data-i18n="tr_next_batch">下一批 →</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm glow-btn" id="btnCopyTrPrompt" onclick="copyBatchTrPrompt()" data-i18n="tr_copy_prompt">📋 一键复制本批翻译 Prompt</button>
+          </div>
+
+          <div class="tr-keys-chips" id="trBatchKeysChips"></div>
+
+          <textarea id="trPromptArea" class="ai-code-area" rows="8" readonly></textarea>
+
+          <div class="ai-step-card" style="margin-top:12px;">
+            <div class="ai-step-head">
+              <span class="step-num">IMPORT</span>
+              <strong data-i18n="tr_paste_title">粘贴 AI 返回的批量翻译 JSON（直接整段复制粘贴即可）</strong>
+            </div>
+            <textarea id="trReplyInput" class="ai-reply-area" rows="7" data-i18n-placeholder="tr_paste_ph" placeholder="将 ChatGPT / Gemini / Claude / DeepSeek 返回的 JSON 粘贴到这里..."></textarea>
+            <div class="ai-step-actions">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="pasteBatchTrClipboard()" data-i18n="tr_paste_clip">📥 从剪贴板粘贴</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="previewBatchTrReply()" data-i18n="tr_preview_btn">🔍 预览解析结果</button>
+              <button type="button" class="btn btn-primary btn-sm glow-btn" id="btnImportTrBatch" onclick="importBatchTrReply()" data-i18n="tr_import_btn">✅ 批量写入中/英/日翻译</button>
+            </div>
+            <div id="trPreviewBox" class="ai-preview-card hidden" style="margin-top:10px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Flow Launcher Style Quick Command Palette -->
   <div class="launcher-backdrop hidden" id="launcherOverlay" onclick="closeLauncherOnBackdrop(event)">

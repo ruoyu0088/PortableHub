@@ -1776,6 +1776,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") {
       if (!document.getElementById("lightbox").classList.contains("hidden")) {
         closeLightbox();
+      } else if (!document.getElementById("mergeModal").classList.contains("hidden")) {
+        closeModal("mergeModal");
       } else if (!document.getElementById("aiModal").classList.contains("hidden")) {
         closeModal("aiModal");
       } else if (!document.getElementById("editModal").classList.contains("hidden")) {
@@ -1797,6 +1799,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   applyStaticI18n();
   initLauncherEvents();
+  initMergeDropzone();
   loadData();
   startLiveHotReloadWatcher();
 });
@@ -1809,6 +1812,7 @@ function _isEditingModalOpen() {
     !document.getElementById("editModal").classList.contains("hidden") ||
     !document.getElementById("aiModal").classList.contains("hidden") ||
     !document.getElementById("settingsModal").classList.contains("hidden") ||
+    !document.getElementById("mergeModal").classList.contains("hidden") ||
     !document.getElementById("launcherManageView").classList.contains("hidden")
   );
 }
@@ -2885,5 +2889,394 @@ async function deleteCustomLauncherAction(actionId) {
     showToast("已删除自定义 Action", "success");
   } catch (err) {
     showToast(`删除失败: ${err.message}`, "error");
+  }
+}
+
+
+/* ==========================================================================
+   Cross-PC JSON Merge & AI Batch Multilingual Translation
+   ========================================================================== */
+const MERGE_STATE = {
+  rawText: "",
+  fileName: "",
+  preview: null,
+  selectedKeys: new Set(),
+  missingItems: [],
+  batchIndex: 0,
+  batchSize: 12,
+  totalBatches: 1,
+};
+
+function initMergeDropzone() {
+  const dz = document.getElementById("mergeDropzone");
+  if (!dz) return;
+  dz.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dz.classList.add("dragover");
+  });
+  dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+  dz.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dz.classList.remove("dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) readMergeJsonFile(file);
+  });
+}
+
+function openMergeModal(initialTab = "import") {
+  document.getElementById("mergeModal").classList.remove("hidden");
+  switchMergeTab(initialTab);
+  // Refresh missing count badge in background
+  loadMissingTranslations(initialTab === "translate");
+}
+
+function switchMergeTab(tab) {
+  const isImp = tab === "import";
+  document.getElementById("mergeTabBtnImport").classList.toggle("active", isImp);
+  document.getElementById("mergeTabBtnTranslate").classList.toggle("active", !isImp);
+  document.getElementById("mergePanelImport").classList.toggle("hidden", !isImp);
+  document.getElementById("mergePanelTranslate").classList.toggle("hidden", isImp);
+  if (!isImp) {
+    loadMissingTranslations(true);
+  }
+}
+
+function handleMergeFileSelect(event) {
+  const file = event.target.files?.[0];
+  if (file) readMergeJsonFile(file);
+  event.target.value = "";
+}
+
+function readMergeJsonFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    MERGE_STATE.rawText = String(reader.result || "");
+    MERGE_STATE.fileName = file.name;
+    document.getElementById("mergeFileLabel").textContent = `📄 ${file.name} (${Math.round(file.size / 1024)} KB)`;
+    refreshMergePreview();
+  };
+  reader.onerror = () => showToast("读取文件失败", "error");
+  reader.readAsText(file, "utf-8");
+}
+
+async function refreshMergePreview() {
+  if (!MERGE_STATE.rawText) return;
+  const mode = document.getElementById("mergeModeSelect").value;
+  try {
+    const res = await api("/api/merge/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_text: MERGE_STATE.rawText, mode }),
+    });
+    MERGE_STATE.preview = res;
+    MERGE_STATE.selectedKeys = new Set(
+      (res.items || []).filter((it) => it.status === "new" || it.status === "update" || it.local_will_update).map((it) => it.incoming_key)
+    );
+    renderMergePreview();
+  } catch (e) {
+    showToast(e.message, "error");
+    document.getElementById("mergePreviewArea").classList.add("hidden");
+  }
+}
+
+function renderMergePreview() {
+  const p = MERGE_STATE.preview;
+  if (!p) return;
+  const area = document.getElementById("mergePreviewArea");
+  area.classList.remove("hidden");
+
+  const c = p.counts || {};
+  document.getElementById("mergeSummaryText").textContent = t("merge_summary_fmt", {
+    fmt: p.detected_format === "apps_db" ? "apps_db.json" : "catalog.json",
+    total: p.total_incoming || 0,
+    nNew: c.new || 0,
+    nUpd: c.update || 0,
+    nSame: c.unchanged || 0,
+    nTr: c.needs_translation || 0,
+  });
+
+  // Sort: new first, then update, then unchanged
+  const order = { new: 0, update: 1, unchanged: 2 };
+  const sorted = [...(p.items || [])].sort(
+    (a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.name.localeCompare(b.name, t("locale"))
+  );
+
+  const listEl = document.getElementById("mergeItemsList");
+  listEl.innerHTML = sorted
+    .map((it) => {
+      const checked = MERGE_STATE.selectedKeys.has(it.incoming_key) ? "checked" : "";
+      const stLabel =
+        it.status === "new"
+          ? t("merge_status_new")
+          : it.status === "update"
+            ? t("merge_status_update")
+            : t("merge_status_unchanged");
+      const localPill = it.local_will_update ? `<span class="merge-pill update">${esc(t("merge_badge_local"))}</span>` : "";
+      const trPill =
+        it.missing_langs && it.missing_langs.length
+          ? `<span class="merge-pill warn">${esc(t("merge_badge_untrans"))} (${esc(it.missing_langs.join("/"))})</span>`
+          : "";
+      const fieldHint =
+        it.status === "update" && it.changed_fields?.length
+          ? ` [${it.changed_fields.slice(0, 6).join(", ")}${it.changed_fields.length > 6 ? "…" : ""}]`
+          : "";
+      return `
+        <label class="merge-item-row">
+          <input type="checkbox" ${checked} onchange="toggleMergeItemKey('${esc(it.incoming_key)}', this.checked)" />
+          <div class="merge-item-main">
+            <div class="merge-item-title">
+              <span>${esc(it.name)}</span>
+              <span class="launcher-mini-tag">${esc(it.incoming_key)}</span>
+              <span class="merge-pill ${esc(it.status)}">${esc(stLabel)}</span>
+              ${localPill}${trPill}
+            </div>
+            <div class="merge-item-sub">${esc(it.subtitle || "--")}${esc(fieldHint)}</div>
+          </div>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function toggleMergeItemKey(key, checked) {
+  if (checked) MERGE_STATE.selectedKeys.add(key);
+  else MERGE_STATE.selectedKeys.delete(key);
+}
+
+function selectMergeItems(which) {
+  const p = MERGE_STATE.preview;
+  if (!p) return;
+  if (which === "none") {
+    MERGE_STATE.selectedKeys = new Set();
+  } else {
+    MERGE_STATE.selectedKeys = new Set(
+      (p.items || []).filter((it) => it.status === "new" || it.status === "update" || it.local_will_update).map((it) => it.incoming_key)
+    );
+  }
+  renderMergePreview();
+}
+
+async function applyMergeNow() {
+  if (!MERGE_STATE.rawText) return;
+  const selected = Array.from(MERGE_STATE.selectedKeys);
+  if (!selected.length) {
+    showToast("请至少勾选 1 个要合并的软件条目", "error");
+    return;
+  }
+  const btn = document.getElementById("btnApplyMerge");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/merge/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        raw_text: MERGE_STATE.rawText,
+        mode: document.getElementById("mergeModeSelect").value,
+        selected_keys: selected,
+        merge_to_catalog: document.getElementById("mergeTargetCatalog").checked,
+        sync_to_local_db: document.getElementById("mergeTargetLocalDb").checked,
+      }),
+    });
+    if (res.apps) STATE.apps = res.apps;
+    if (res.stats) STATE.stats = res.stats;
+    renderStats();
+    renderCategories();
+    renderApps();
+
+    showToast(
+      t("merge_done_toast", {
+        added: (res.added_to_catalog || []).length,
+        updCat: (res.updated_in_catalog || []).length,
+        updDb: (res.updated_in_local_db || []).length,
+      }),
+      "success"
+    );
+
+    await refreshMergePreview();
+    await loadMissingTranslations(false);
+
+    const needTr = res.needs_translation_keys || [];
+    if (needTr.length > 0) {
+      showToast(t("merge_need_tr_hint", { n: needTr.length }), "info");
+      switchMergeTab("translate");
+    }
+  } catch (e) {
+    showToast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadMissingTranslations(renderPrompt = true) {
+  try {
+    const res = await api("/api/i18n/missing");
+    MERGE_STATE.missingItems = res.items || [];
+    const cnt = MERGE_STATE.missingItems.length;
+
+    const badge = document.getElementById("mergeMissingBadge");
+    if (badge) {
+      badge.textContent = String(cnt);
+      badge.classList.toggle("hidden", cnt === 0);
+    }
+
+    if (!renderPrompt) return;
+
+    const banner = document.getElementById("trStatusBanner");
+    const workArea = document.getElementById("trWorkArea");
+    if (cnt === 0) {
+      banner.textContent = t("tr_all_done");
+      workArea.classList.add("hidden");
+      return;
+    }
+
+    banner.textContent = t("tr_missing_banner", { n: cnt });
+    workArea.classList.remove("hidden");
+    MERGE_STATE.batchIndex = 0;
+    await loadBatchTrPrompt();
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+function onTrBatchSizeChange() {
+  MERGE_STATE.batchSize = parseInt(document.getElementById("trBatchSize").value, 10) || 0;
+  MERGE_STATE.batchIndex = 0;
+  loadBatchTrPrompt();
+}
+
+function shiftTrBatch(delta) {
+  const next = MERGE_STATE.batchIndex + delta;
+  if (next < 0 || next >= MERGE_STATE.totalBatches) return;
+  MERGE_STATE.batchIndex = next;
+  loadBatchTrPrompt();
+}
+
+async function loadBatchTrPrompt() {
+  const sizeVal = parseInt(document.getElementById("trBatchSize").value, 10);
+  MERGE_STATE.batchSize = Number.isNaN(sizeVal) ? 12 : sizeVal;
+  try {
+    const res = await api("/api/i18n/translation-prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        batch_index: MERGE_STATE.batchIndex,
+        batch_size: MERGE_STATE.batchSize,
+        lang: getLang(),
+      }),
+    });
+    MERGE_STATE.totalBatches = res.total_batches || 1;
+    MERGE_STATE.batchIndex = res.batch_index || 0;
+
+    document.getElementById("trBatchLabel").textContent = t("tr_batch_label", {
+      cur: MERGE_STATE.batchIndex + 1,
+      total: MERGE_STATE.totalBatches,
+      count: (res.batch_keys || []).length,
+    });
+    document.getElementById("btnTrPrev").disabled = MERGE_STATE.batchIndex <= 0;
+    document.getElementById("btnTrNext").disabled = MERGE_STATE.batchIndex >= MERGE_STATE.totalBatches - 1;
+    document.getElementById("trBatchKeysChips").innerHTML = (res.batch_keys || [])
+      .map((k) => `<span class="tr-key-chip">${esc(k)}</span>`)
+      .join("");
+    document.getElementById("trPromptArea").value = res.prompt || "";
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+async function copyBatchTrPrompt() {
+  const txt = document.getElementById("trPromptArea").value;
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    const btn = document.getElementById("btnCopyTrPrompt");
+    const old = btn.textContent;
+    btn.textContent = t("tr_copied_prompt");
+    showToast(t("tr_copied_prompt"), "success");
+    setTimeout(() => {
+      btn.textContent = old;
+    }, 2400);
+  } catch {
+    const ta = document.getElementById("trPromptArea");
+    ta.select();
+    document.execCommand("copy");
+    showToast(t("tr_copied_prompt"), "success");
+  }
+}
+
+async function pasteBatchTrClipboard() {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) {
+      document.getElementById("trReplyInput").value = txt;
+      await previewBatchTrReply();
+    }
+  } catch {
+    document.getElementById("trReplyInput").focus();
+  }
+}
+
+async function previewBatchTrReply() {
+  const raw = document.getElementById("trReplyInput").value.trim();
+  const box = document.getElementById("trPreviewBox");
+  if (!raw) {
+    showToast("请先粘贴 AI 返回的 JSON", "error");
+    return;
+  }
+  try {
+    const res = await api("/api/i18n/import-translations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_text: raw, preview_only: true }),
+    });
+    const rows = (res.entries || [])
+      .map(
+        (e) =>
+          `<div class="ai-preview-item" style="grid-column:1/-1"><strong>${esc(e.key)}</strong> (${esc(e.langs.join("/"))}) · EN: ${esc(e.en_subtitle || "--")} · JA: ${esc(e.ja_subtitle || "--")}</div>`
+      )
+      .join("");
+    const warns = (res.warnings || []).length
+      ? `<div class="ai-preview-warn">⚠ ${res.warnings.map((w) => esc(w)).join("; ")}</div>`
+      : "";
+    box.innerHTML = `
+      <strong style="color:#34d399">${esc(t("tr_preview_ok", { count: res.matched_count }))}</strong>
+      <div class="ai-preview-grid" style="margin-top:8px;">${rows}</div>
+      ${warns}
+    `;
+    box.classList.remove("hidden");
+  } catch (e) {
+    box.innerHTML = `<div class="ai-preview-warn" style="margin-top:0;color:var(--danger)">✕ ${esc(e.message)}</div>`;
+    box.classList.remove("hidden");
+  }
+}
+
+async function importBatchTrReply() {
+  const raw = document.getElementById("trReplyInput").value.trim();
+  if (!raw) {
+    showToast("请先粘贴 AI 返回的 JSON", "error");
+    return;
+  }
+  const btn = document.getElementById("btnImportTrBatch");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/i18n/import-translations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_text: raw, preview_only: false }),
+    });
+    if (res.apps) STATE.apps = res.apps;
+    if (res.stats) STATE.stats = res.stats;
+    renderStats();
+    renderCategories();
+    renderApps();
+
+    document.getElementById("trReplyInput").value = "";
+    document.getElementById("trPreviewBox").classList.add("hidden");
+    showToast(t("tr_import_done", { count: res.matched_count, rem: res.remaining_missing }), "success");
+    await loadMissingTranslations(true);
+  } catch (e) {
+    showToast(e.message, "error");
+    await previewBatchTrReply();
+  } finally {
+    btn.disabled = false;
   }
 }

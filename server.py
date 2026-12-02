@@ -36,6 +36,13 @@ from catalog_data import (
     get_launcher_actions,
 )
 from installer import find_auto_update_recipe, run_auto_update
+from merger import (
+    apply_merge,
+    build_batch_translation_prompt,
+    import_batch_translations,
+    list_missing_translations,
+    preview_merge,
+)
 from scanner import (
     APPS_ROOT,
     BASE_DIR,
@@ -187,6 +194,31 @@ class LauncherActionPayload(BaseModel):
 
 class RunActionPayload(BaseModel):
     action_id: str
+
+
+class MergePreviewPayload(BaseModel):
+    raw_text: str
+    mode: str = "fill_missing"
+
+
+class MergeApplyPayload(BaseModel):
+    raw_text: str
+    mode: str = "fill_missing"
+    selected_keys: Optional[List[str]] = None
+    merge_to_catalog: bool = True
+    sync_to_local_db: bool = True
+
+
+class BatchPromptPayload(BaseModel):
+    keys: Optional[List[str]] = None
+    batch_index: int = 0
+    batch_size: int = 10
+    lang: str = "zh"
+
+
+class BatchImportPayload(BaseModel):
+    raw_text: str
+    preview_only: bool = False
 
 
 def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
@@ -1283,6 +1315,83 @@ async def run_custom_launcher_action(folder: str, payload: RunActionPayload):
         raise HTTPException(status_code=500, detail=f"执行 Action 失败: {e}")
 
     return {"ok": True, "type": "command", "message": f"已执行: {action.get('name', payload.action_id)}"}
+
+
+@app.post("/api/merge/preview")
+async def api_merge_preview(payload: MergePreviewPayload):
+    try:
+        res = await asyncio.to_thread(preview_merge, payload.raw_text, payload.mode)
+        return {"ok": True, **res}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"预览合并失败: {e}")
+
+
+@app.post("/api/merge/apply")
+async def api_merge_apply(payload: MergeApplyPayload):
+    async with _DB_LOCK:
+        try:
+            res = await asyncio.to_thread(
+                apply_merge,
+                payload.raw_text,
+                payload.mode,
+                payload.selected_keys,
+                payload.merge_to_catalog,
+                payload.sync_to_local_db,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"合并失败: {e}")
+        db = load_saved_db()
+        return {
+            "ok": True,
+            **res,
+            "apps": _sorted_apps(db),
+            "stats": _compute_stats(db),
+        }
+
+
+@app.get("/api/i18n/missing")
+async def api_i18n_missing():
+    items = await asyncio.to_thread(list_missing_translations)
+    return {"ok": True, "count": len(items), "items": items}
+
+
+@app.post("/api/i18n/translation-prompt")
+async def api_i18n_translation_prompt(payload: BatchPromptPayload):
+    try:
+        res = await asyncio.to_thread(
+            build_batch_translation_prompt,
+            payload.keys,
+            payload.batch_index,
+            payload.batch_size,
+            payload.lang,
+        )
+        return {"ok": True, **res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"生成翻译 Prompt 失败: {e}")
+
+
+@app.post("/api/i18n/import-translations")
+async def api_i18n_import_translations(payload: BatchImportPayload):
+    async with _DB_LOCK:
+        try:
+            res = await asyncio.to_thread(import_batch_translations, payload.raw_text, payload.preview_only)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"导入翻译失败: {e}")
+        if payload.preview_only:
+            return {"ok": True, **res}
+        db = load_saved_db()
+        return {
+            "ok": True,
+            **res,
+            "apps": _sorted_apps(db),
+            "stats": _compute_stats(db),
+        }
 
 
 def _run_with_hot_reload() -> None:
