@@ -133,6 +133,8 @@ class FlowLauncherModal:
         self.app = app
         self.is_open: bool = False
         self._want_open: bool = False
+        self._want_close: bool = False
+        self._opened_frame: int = -1
         self._focus_input: bool = False
 
         self.mode: str = "apps"  # "apps" | "actions" | "manage"
@@ -165,17 +167,19 @@ class FlowLauncherModal:
         self.selected_idx = 0
         self.is_open = True
         self._want_open = True
+        self._want_close = False
+        self._opened_frame = -1
         self._focus_input = True
 
     def close(self) -> None:
         self.is_open = False
+        self._want_open = False
+        self._want_close = True
         self.mode = "apps"
         self.selected_app = None
-        if imgui.is_popup_open("##flow_launcher_modal"):
-            imgui.close_current_popup()
 
     def toggle(self) -> None:
-        if self.is_open:
+        if self.is_open or imgui.is_popup_open("##flow_launcher_modal"):
             self.close()
         else:
             self.open()
@@ -398,8 +402,10 @@ class FlowLauncherModal:
         if self._want_open:
             imgui.open_popup("##flow_launcher_modal")
             self._want_open = False
+            self._want_close = False
+            self._opened_frame = imgui.get_frame_count()
 
-        if not self.is_open and not imgui.is_popup_open("##flow_launcher_modal"):
+        if not self.is_open and not self._want_close and not imgui.is_popup_open("##flow_launcher_modal"):
             return
 
         th = current_theme()
@@ -428,16 +434,33 @@ class FlowLauncherModal:
 
         opened, _ = imgui.begin_popup_modal("##flow_launcher_modal", None, flags)
         if opened:
-            # Close on backdrop click
-            if imgui.is_mouse_clicked(0) and not imgui.is_window_hovered(imgui.HoveredFlags_.any_window | imgui.HoveredFlags_.allow_when_blocked_by_active_item):
-                self.close()
+            # Deferred close requested from outside (e.g. Ctrl+K toggle)
+            if self._want_close:
+                self._want_close = False
+                self.is_open = False
+                imgui.close_current_popup()
                 imgui.end_popup()
                 imgui.pop_style_color(2)
                 imgui.pop_style_var(2)
                 return
 
-            # Keyboard ESC
-            if imgui.is_key_pressed(imgui.Key.escape):
+            # Close on backdrop click (check mouse outside modal rect, skip opening frame)
+            if imgui.get_frame_count() > self._opened_frame and imgui.is_mouse_clicked(0):
+                wp = imgui.get_window_pos()
+                ws = imgui.get_window_size()
+                mp = imgui.get_mouse_pos()
+                outside = mp.x < wp.x or mp.x > wp.x + ws.x or mp.y < wp.y or mp.y > wp.y + ws.y
+                if outside:
+                    self.close()
+                    self._want_close = False
+                    imgui.close_current_popup()
+                    imgui.end_popup()
+                    imgui.pop_style_color(2)
+                    imgui.pop_style_var(2)
+                    return
+
+            # Keyboard ESC (works even when input_text is focused!)
+            if imgui.is_key_pressed(imgui.Key.escape, False):
                 if self.mode == "manage":
                     self.mode = "actions" if self.selected_app else "apps"
                     self._focus_input = True
@@ -445,6 +468,8 @@ class FlowLauncherModal:
                     self._exit_actions()
                 else:
                     self.close()
+                    self._want_close = False
+                    imgui.close_current_popup()
                     imgui.end_popup()
                     imgui.pop_style_color(2)
                     imgui.pop_style_var(2)
@@ -456,18 +481,29 @@ class FlowLauncherModal:
             footer_h = 28.0
             body_h = max(120.0, imgui.get_content_region_avail().y - footer_h - 8.0)
 
-            if self.mode == "manage":
-                self._render_manage_view(th, lang, body_h)
-            elif self.mode == "actions" and self.selected_app is not None:
-                self._render_actions_view(th, lang, body_h)
-            else:
-                self._render_apps_view(th, lang, body_h)
+            if not self._want_close:
+                if self.mode == "manage":
+                    self._render_manage_view(th, lang, body_h)
+                elif self.mode == "actions" and self.selected_app is not None:
+                    self._render_actions_view(th, lang, body_h)
+                else:
+                    self._render_apps_view(th, lang, body_h)
+
+            if self._want_close:
+                self._want_close = False
+                self.is_open = False
+                imgui.close_current_popup()
+                imgui.end_popup()
+                imgui.pop_style_color(2)
+                imgui.pop_style_var(2)
+                return
 
             imgui.separator()
             self._render_footer(th, lang)
             imgui.end_popup()
         else:
             self.is_open = False
+            self._want_close = False
 
         imgui.pop_style_color(2)
         imgui.pop_style_var(2)
