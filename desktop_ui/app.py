@@ -95,6 +95,66 @@ DESKTOP_THEME_CONFIG = ThemeConfig(
     tab_rounding=7.0,
 )
 
+# Custom crisp vector icons for imgui-kit IconButton (signature: dl, cx, cy, col)
+def _draw_bolt_icon(dl, cx: float, cy: float, col: int) -> None:
+    pts = [
+        ImVec2(cx + 1.0, cy - 6.5),
+        ImVec2(cx - 4.5, cy + 0.8),
+        ImVec2(cx - 0.3, cy + 0.8),
+        ImVec2(cx - 1.5, cy + 6.5),
+        ImVec2(cx + 4.5, cy - 0.8),
+        ImVec2(cx + 0.3, cy - 0.8),
+    ]
+    dl.add_polyline(pts, col, 1.5, imgui.ImDrawFlags_.closed)
+
+
+def _draw_image_icon(dl, cx: float, cy: float, col: int) -> None:
+    dl.add_rect(ImVec2(cx - 6.5, cy - 5.2), ImVec2(cx + 6.5, cy + 5.2), col, 2.0, 1.4)
+    dl.add_circle_filled(ImVec2(cx - 2.6, cy - 1.8), 1.4, col)
+    pts = [
+        ImVec2(cx - 5.5, cy + 4.4),
+        ImVec2(cx - 1.5, cy + 0.6),
+        ImVec2(cx + 1.0, cy + 2.8),
+        ImVec2(cx + 3.2, cy + 0.2),
+        ImVec2(cx + 5.8, cy + 4.4),
+    ]
+    dl.add_polyline(pts, col, 1.4, 0)
+
+
+def _draw_link_icon(dl, cx: float, cy: float, col: int) -> None:
+    dl.add_rect(ImVec2(cx - 6.8, cy - 2.6), ImVec2(cx - 0.4, cy + 2.6), col, 2.6, 1.5)
+    dl.add_rect(ImVec2(cx + 0.4, cy - 2.6), ImVec2(cx + 6.8, cy + 2.6), col, 2.6, 1.5)
+    dl.add_line(ImVec2(cx - 2.4, cy), ImVec2(cx + 2.4, cy), col, 1.6)
+
+
+def _draw_merge_icon(dl, cx: float, cy: float, col: int) -> None:
+    dl.add_circle(ImVec2(cx - 4.2, cy - 4.2), 2.1, col, 0, 1.4)
+    dl.add_circle(ImVec2(cx - 4.2, cy + 4.2), 2.1, col, 0, 1.4)
+    dl.add_circle(ImVec2(cx + 4.2, cy + 3.2), 2.1, col, 0, 1.4)
+    dl.add_line(ImVec2(cx - 4.2, cy - 2.0), ImVec2(cx - 4.2, cy + 2.0), col, 1.5)
+    dl.add_bezier_cubic(
+        ImVec2(cx - 4.2, cy - 1.8),
+        ImVec2(cx - 4.2, cy + 2.2),
+        ImVec2(cx + 0.5, cy + 3.2),
+        ImVec2(cx + 2.0, cy + 3.2),
+        col,
+        1.5,
+    )
+
+
+def _draw_grid_icon(dl, cx: float, cy: float, col: int) -> None:
+    dl.add_rect(ImVec2(cx - 5.5, cy - 5.5), ImVec2(cx - 1.0, cy - 1.0), col, 1.2, 1.4)
+    dl.add_rect(ImVec2(cx + 1.0, cy - 5.5), ImVec2(cx + 5.5, cy - 1.0), col, 1.2, 1.4)
+    dl.add_rect(ImVec2(cx - 5.5, cy + 1.0), ImVec2(cx - 1.0, cy + 5.5), col, 1.2, 1.4)
+    dl.add_rect(ImVec2(cx + 1.0, cy + 1.0), ImVec2(cx + 5.5, cy + 5.5), col, 1.2, 1.4)
+
+
+def _draw_list_icon(dl, cx: float, cy: float, col: int) -> None:
+    for dy in (-4.0, 0.0, 4.0):
+        dl.add_circle_filled(ImVec2(cx - 5.2, cy + dy), 1.2, col)
+        dl.add_line(ImVec2(cx - 2.2, cy + dy), ImVec2(cx + 5.8, cy + dy), col, 1.6)
+
+
 _ICON_PNG = STATIC_DIR / "portablehub_icon.png"
 
 
@@ -213,36 +273,37 @@ class PortableHubDesktopApp(DesktopApp):
             on_collapsed_changed=lambda col: self.settings.set("inspector_open", not col),
         )
 
-        # Topbar right toolbar
+        # Topbar right toolbar — all compact icon buttons to save space!
         self.topbar_toolbar = Toolbar(
             [
-                ToolbarButton(
+                IconButton(
                     "##tb_chk_all",
-                    lambda: f"↻ {tr(self._lang, 'btn_check_all')}",
+                    "refresh",
                     self.backend.check_all_updates_async,
                     variant="accent",
+                    tooltip=lambda: tr(self._lang, "btn_check_all"),
                 ),
-                ToolbarButton(
+                IconButton(
                     "##tb_shots",
-                    lambda: tr(self._lang, "btn_fetch_shots"),
+                    _draw_image_icon,
                     self.backend.fetch_all_screenshots_async,
                     tooltip=lambda: tr(self._lang, "btn_fetch_shots_title"),
                 ),
-                ToolbarButton(
+                IconButton(
                     "##tb_lnk",
-                    lambda: tr(self._lang, "btn_shortcuts"),
+                    _draw_link_icon,
                     self.backend.create_all_shortcuts_async,
                     tooltip=lambda: tr(self._lang, "btn_shortcuts_title"),
                 ),
-                ToolbarButton(
+                IconButton(
                     "##tb_scan_new",
-                    lambda: f"+ {tr(self._lang, 'btn_scan_new')}",
+                    "plus",
                     lambda: self.backend.scan_async(only_new=True),
                     tooltip=lambda: tr(self._lang, "btn_scan_new_title"),
                 ),
-                ToolbarButton(
+                IconButton(
                     "##tb_merge",
-                    lambda: f"🔀 {tr(self._lang, 'btn_merge_i18n')}",
+                    _draw_merge_icon,
                     lambda: self.merge_modal.open("import"),
                     tooltip=lambda: tr(self._lang, "btn_merge_i18n_title"),
                 ),
@@ -268,6 +329,35 @@ class PortableHubDesktopApp(DesktopApp):
                 ),
             ],
             gap=5.0,
+        )
+
+        # Compact icon buttons for Quick Launcher & View Switcher
+        self.btn_launcher_icon = IconButton(
+            "##tb_launcher_ic",
+            _draw_bolt_icon,
+            self.launcher.open,
+            variant="accent",
+            tooltip=lambda: tr(self._lang, "launcher_btn_title"),
+        )
+        self.btn_view_grid = IconButton(
+            "##vm_grid_ic",
+            _draw_grid_icon,
+            lambda: self._set_view_mode("grid"),
+            active=lambda: self.view_mode == "grid",
+            tooltip=lambda: tr(self._lang, "view_grid_title"),
+        )
+        self.btn_view_list = IconButton(
+            "##vm_list_ic",
+            _draw_list_icon,
+            lambda: self._set_view_mode("list"),
+            active=lambda: self.view_mode == "list",
+            tooltip=lambda: tr(self._lang, "view_list_title"),
+        )
+        self.btn_full_rescan = IconButton(
+            "##btn_full_rescan_ic",
+            "refresh",
+            lambda: self.backend.scan_async(only_new=False),
+            tooltip=lambda: tr(self._lang, "btn_rescan_title"),
         )
 
         self.status_bar = StatusBar(
@@ -396,17 +486,54 @@ class PortableHubDesktopApp(DesktopApp):
     def on_before_exit(self) -> None:
         self.textures.destroy_all()
 
+    def _set_view_mode(self, mode: str) -> None:
+        self.view_mode = mode
+        self.settings.set("view_mode", mode)
+
     # ---------- Integrated Topbar Slots ----------
+    def _topbar_fav_label(self) -> str:
+        return f"★ {self.backend.stats.get('favorites', 0)}"
+
+    def _topbar_disk_label(self) -> str:
+        return str(self.backend.stats.get("total_size_human", "--"))
+
     def measure_topbar_left(self) -> float:
-        lbl = f"⚡ {tr(self._lang, 'launcher_btn')} Ctrl+K"
-        return imgui.calc_text_size(lbl).x + 28.0
+        pad = imgui.get_style().frame_padding.x * 2.0
+        w_bolt = self.btn_launcher_icon.measure_width()
+        w_fav = imgui.calc_text_size(self._topbar_fav_label()).x + pad
+        w_disk = imgui.calc_text_size(self._topbar_disk_label()).x + pad + 14.0
+        return w_bolt + w_fav + w_disk + 20.0
 
     def render_topbar_left(self) -> None:
-        lbl = f"⚡ {tr(self._lang, 'launcher_btn')} Ctrl+K##tb_launcher"
-        with accent_button(self.theme):
-            if imgui.button(lbl):
-                self.launcher.open()
-        tooltip(tr(self._lang, "launcher_btn_title"))
+        th = self.theme
+        lg = self._lang
+        # 1. Quick Launcher icon button (Ctrl+K)
+        self.btn_launcher_icon.render()
+        imgui.same_line(0.0, 8.0)
+
+        # 2. Favorites quick-toggle pill (moved from old KPI row into titlebar)
+        fav_active = self.status_filter_idx == 3
+        fav_lbl = f"{self._topbar_fav_label()}##tb_fav_pill"
+        if fav_active:
+            with accent_button(th):
+                if imgui.button(fav_lbl):
+                    self.status_filter_idx = 0
+        else:
+            imgui.push_style_color(imgui.Col_.button, th.card_bg)
+            imgui.push_style_color(imgui.Col_.text, th.gold)
+            if imgui.button(fav_lbl):
+                self.status_filter_idx = 3
+            imgui.pop_style_color(2)
+        tooltip(f"{tr(lg, 'stat_favs')} · {tr(lg, 'stat_click_filter')}")
+        imgui.same_line(0.0, 6.0)
+
+        # 3. Total Disk Size compact badge (moved from old KPI row into titlebar)
+        StatusBadge(
+            self._topbar_disk_label,
+            tone="muted",
+            show_dot=True,
+            tooltip=lambda: tr(lg, "stat_disk"),
+        ).render()
 
     def measure_topbar_extra(self) -> float:
         return self.topbar_toolbar.measure_width()
@@ -506,110 +633,77 @@ class PortableHubDesktopApp(DesktopApp):
     def render_body(self) -> None:
         self._handle_global_shortcuts()
 
-        # 1. KPI HUD Cards Row
-        self._render_kpi_row()
-
-        # 2. Category Pills + Search / Filter / Sort / View Toggle Bar
+        # 1. Single Unified Search & Filter Row (Category Combo + Updates Pill + Status + Sort + View + Rescan)
         self._render_filter_toolbar()
 
-        # 3. Main SplitPane (Left: Card Grid or Compact List; Right: Collapsible Detail Inspector)
+        # 2. Main SplitPane (Left: Card Grid or Compact List; Right: Collapsible Detail Inspector)
         sb_h = self.status_bar.measure_height()
         gap = imgui.get_style().item_spacing.y
         main_h = max(160.0, imgui.get_content_region_avail().y - sb_h - gap)
         self.split.render(0.0, main_h)
 
-        # 4. Bottom StatusBar
+        # 3. Bottom StatusBar
         self.status_bar.render(height=sb_h)
-
-    def _render_kpi_row(self) -> None:
-        th = self.theme
-        lg = self._lang
-        st = self.backend.stats
-        avail_w = imgui.get_content_region_avail().x
-        gap = 10.0
-        card_w = max(120.0, (avail_w - gap * 3.0) / 4.0)
-        card_h = 56.0
-        dl = imgui.get_window_draw_list()
-
-        cards = [
-            ("total", tr(lg, "stat_total"), str(st.get("total_apps", 0)), th.cyan, 0),
-            ("upd", tr(lg, "stat_updates"), str(st.get("updates_available", 0)), th.red, 1),
-            ("fav", tr(lg, "stat_favs"), str(st.get("favorites", 0)), th.gold, 3),
-            ("disk", tr(lg, "stat_disk"), str(st.get("total_size_human", "--")), th.purple, -1),
-        ]
-
-        for i, (cid, label, val, col, target_filter) in enumerate(cards):
-            if i > 0:
-                imgui.same_line(0.0, gap)
-            p0 = imgui.get_cursor_screen_pos()
-            p1 = ImVec2(p0.x + card_w, p0.y + card_h)
-            clicked = imgui.invisible_button(f"##kpi_{cid}", ImVec2(card_w, card_h))
-            hovered = imgui.is_item_hovered()
-            active_filter = target_filter >= 0 and self.status_filter_idx == target_filter and target_filter != 0
-
-            bg = with_alpha(col, 0.16) if (hovered or active_filter) else th.card_bg
-            bdr = with_alpha(col, 0.72) if (hovered or active_filter) else th.border
-            dl.add_rect_filled(p0, p1, u32(bg), 10.0)
-            dl.add_rect(p0, p1, u32(bdr), 10.0)
-            # Colored left accent stripe
-            dl.add_rect_filled(ImVec2(p0.x + 1.0, p0.y + 8.0), ImVec2(p0.x + 5.0, p1.y - 8.0), u32(col), 2.0)
-
-            dl.add_text(ImVec2(p0.x + 16.0, p0.y + 8.0), u32(th.text_muted), label)
-            dl.add_text(ImVec2(p0.x + 16.0, p0.y + 28.0), u32(th.text), val)
-            if target_filter >= 0 and hovered:
-                hint = tr(lg, "stat_click_filter")
-                hw = imgui.calc_text_size(hint).x
-                dl.add_text(ImVec2(p1.x - hw - 12.0, p0.y + 20.0), u32(col), hint)
-
-            if clicked and target_filter >= 0:
-                self.status_filter_idx = target_filter
-                if target_filter == 0:
-                    self.selected_category = "all"
 
     def _render_filter_toolbar(self) -> None:
         th = self.theme
         lg = self._lang
-        counts = self.backend.stats.get("category_counts", {})
+        st = self.backend.stats
+        counts = st.get("category_counts", {})
+        upd_cnt = int(st.get("updates_available", 0))
 
-        # Category pills (auto-wrap cleanly)
-        max_x = imgui.get_cursor_screen_pos().x + imgui.get_content_region_avail().x
-        for i, cat in enumerate(self.backend.categories):
-            cid = cat["id"]
-            cnt = counts.get(cid, 0)
-            is_act = self.selected_category == cid
-            base_lbl = f"{get_cat_name(cat, lg)} ({cnt})"
-            lbl = base_lbl if is_act else f"   {base_lbl}"
-            btn_w = imgui.calc_text_size(lbl).x + 22.0
-            if i > 0:
-                prev_end = imgui.get_item_rect_max().x
-                if prev_end + 6.0 + btn_w < max_x:
-                    imgui.same_line(0.0, 6.0)
-            dot_col = hex_to_vec4(cat.get("color", "#00f0ff"))
-            if is_act:
-                with accent_button(th):
-                    if imgui.button(f"{lbl}##cat_{cid}"):
-                        self.selected_category = cid
-            else:
-                imgui.push_style_color(imgui.Col_.button, th.card_bg)
-                if imgui.button(f"{lbl}##cat_{cid}"):
-                    self.selected_category = cid
-                imgui.pop_style_color()
-                rmin = imgui.get_item_rect_min()
-                rmax = imgui.get_item_rect_max()
-                dl = imgui.get_window_draw_list()
-                dl.add_circle_filled(ImVec2(rmin.x + 10.0, (rmin.y + rmax.y) * 0.5), 3.2, u32(dot_col))
+        # Build Category Combo items ("全部应用 (64)", "创意设计 (14)", ...)
+        cats = self.backend.categories
+        cat_ids = [c["id"] for c in cats]
+        cat_labels = [f"{get_cat_name(c, lg)} ({counts.get(c['id'], 0)})" for c in cats]
+        cat_idx = cat_ids.index(self.selected_category) if self.selected_category in cat_ids else 0
 
-        # Search + Status + Sort + View Toggle Row
-        avail_w = imgui.get_content_region_avail().x
-        view_w = 116.0
-        rescan_w = 34.0
-        sort_w = 152.0
+        # Measure right-side controls dynamically so single row never clips
+        upd_lbl = f"↑ {upd_cnt}"
+        upd_btn_w = imgui.calc_text_size(upd_lbl).x + imgui.get_style().frame_padding.x * 2.0 + 4.0
+        cat_w = 162.0
         status_w = 148.0
-        search_w = max(180.0, avail_w - view_w - rescan_w - sort_w - status_w - 32.0)
+        sort_w = 164.0
+        icons_w = (
+            self.btn_view_grid.measure_width()
+            + self.btn_view_list.measure_width()
+            + self.btn_full_rescan.measure_width()
+            + 14.0
+        )
+        avail_w = imgui.get_content_region_avail().x
+        search_w = max(140.0, avail_w - cat_w - upd_btn_w - status_w - sort_w - icons_w - 36.0)
 
+        # 1. Search Box
         self.search_input.render(width=search_w)
         imgui.same_line(0.0, 6.0)
 
+        # 2. Category Dropdown (includes total app count on "All Apps (64)")
+        imgui.set_next_item_width(cat_w)
+        cat_changed, new_cat_idx = imgui.combo("##ph_cat_combo", cat_idx, cat_labels)
+        if cat_changed and 0 <= new_cat_idx < len(cat_ids):
+            self.selected_category = cat_ids[new_cat_idx]
+        tooltip(tr(lg, "stat_total"))
+        imgui.same_line(0.0, 6.0)
+
+        # 3. Updates Available quick-toggle pill (moved from old KPI row)
+        upd_active = self.status_filter_idx == 1
+        if upd_active:
+            with accent_button(th):
+                if imgui.button(f"{upd_lbl}##upd_pill", ImVec2(upd_btn_w, 0.0)):
+                    self.status_filter_idx = 0
+        else:
+            bg_col = with_alpha(th.red, 0.18) if upd_cnt > 0 else th.card_bg
+            txt_col = th.red if upd_cnt > 0 else th.text_muted
+            imgui.push_style_color(imgui.Col_.button, bg_col)
+            imgui.push_style_color(imgui.Col_.button_hovered, with_alpha(th.red, 0.28) if upd_cnt > 0 else th.surface_alt)
+            imgui.push_style_color(imgui.Col_.text, txt_col)
+            if imgui.button(f"{upd_lbl}##upd_pill", ImVec2(upd_btn_w, 0.0)):
+                self.status_filter_idx = 1
+            imgui.pop_style_color(3)
+        tooltip(f"{tr(lg, 'stat_updates')}: {upd_cnt} · {tr(lg, 'stat_click_filter')}")
+        imgui.same_line(0.0, 6.0)
+
+        # 4. Status Filter Dropdown
         imgui.set_next_item_width(status_w)
         status_labels = [
             tr(lg, "filter_all"),
@@ -623,6 +717,7 @@ class PortableHubDesktopApp(DesktopApp):
         _, self.status_filter_idx = imgui.combo("##ph_status_f", self.status_filter_idx, status_labels)
         imgui.same_line(0.0, 6.0)
 
+        # 5. Sort Dropdown
         imgui.set_next_item_width(sort_w)
         sort_labels = [
             tr(lg, "sort_default"),
@@ -635,22 +730,12 @@ class PortableHubDesktopApp(DesktopApp):
         _, self.sort_idx = imgui.combo("##ph_sort_f", self.sort_idx, sort_labels)
         imgui.same_line(0.0, 6.0)
 
-        # Grid / List toggle
-        for vm, vlbl in (("grid", tr(lg, "dt_view_grid")), ("list", tr(lg, "dt_view_list"))):
-            if vm == "list":
-                imgui.same_line(0.0, 4.0)
-            if self.view_mode == vm:
-                with accent_button(th):
-                    imgui.button(f"{vlbl}##vm_{vm}", ImVec2(54.0, 0.0))
-            else:
-                if imgui.button(f"{vlbl}##vm_{vm}", ImVec2(54.0, 0.0)):
-                    self.view_mode = vm
-                    self.settings.set("view_mode", vm)
-
+        # 6. Compact Grid / List Icon Toggle + Full Rescan Icon
+        self.btn_view_grid.render()
+        imgui.same_line(0.0, 3.0)
+        self.btn_view_list.render()
         imgui.same_line(0.0, 6.0)
-        if imgui.button("↻##btn_full_rescan", ImVec2(rescan_w, 0.0)):
-            self.backend.scan_async(only_new=False)
-        tooltip(tr(lg, "btn_rescan_title"))
+        self.btn_full_rescan.render()
 
     # ---------- App Matrix Pane (Card Grid OR Compact List) ----------
     def _render_apps_pane(self) -> None:
@@ -693,6 +778,41 @@ class PortableHubDesktopApp(DesktopApp):
         if root and full.lower().startswith(root.lower()):
             return full[len(root) :].lstrip("\\/") or "."
         return full
+
+    @staticmethod
+    def _wrap_clamped_lines(text: str, max_w: float, max_lines: int) -> List[str]:
+        if not text or max_lines <= 0:
+            return []
+        if imgui.calc_text_size(text).x <= max_w:
+            return [text]
+        lines: List[str] = []
+        rest = text
+        for line_i in range(max_lines):
+            if not rest:
+                break
+            if line_i == max_lines - 1:
+                lines.append(trim_label(rest, max_w))
+                break
+            if imgui.calc_text_size(rest).x <= max_w:
+                lines.append(rest)
+                break
+            # Binary search max prefix fitting in max_w
+            lo, hi = 1, len(rest)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if imgui.calc_text_size(rest[:mid]).x <= max_w:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            cut = lo
+            # For ASCII/Latin text, prefer breaking at the last space if reasonable
+            if cut < len(rest) and rest[cut - 1].isascii() and rest[cut].isascii() and not rest[cut].isspace():
+                sp = rest.rfind(" ", 0, cut)
+                if sp > max(1, cut // 2):
+                    cut = sp
+            lines.append(rest[:cut].rstrip())
+            rest = rest[cut:].lstrip()
+        return lines
 
     def _render_card_grid(self, apps: List[Dict[str, Any]], th, lg: str) -> None:
         avail_w = imgui.get_content_region_avail().x
@@ -791,13 +911,25 @@ class PortableHubDesktopApp(DesktopApp):
                 else:
                     imgui.text_colored(th.text_muted, tr(lg, "ver_unchecked"))
 
-                # Row 4: Summary (2 lines clamped cleanly)
-                summ = get_app_loc(item, "summary", lg)
-                if len(summ) > 74:
-                    summ = summ[:73] + "…"
+                # Row 4: Summary (clamped cleanly to available lines above bottom action bar)
+                summ = " ".join(get_app_loc(item, "summary", lg).split())
+                lh = max(16.0, imgui.get_text_line_height_with_spacing())
+                avail_sum_h = (card_h - 40.0) - imgui.get_cursor_pos_y()
+                max_lines = max(1, min(3, int(avail_sum_h // lh)))
+                sum_max_w = max(100.0, card_w - 20.0)
+                lines = self._wrap_clamped_lines(summ, sum_max_w, max_lines)
+                cur_scr = imgui.get_cursor_screen_pos()
+                clip_bottom = min(wmin.y + card_h - 38.0, cur_scr.y + max_lines * lh)
+                imgui.push_clip_rect(
+                    ImVec2(wmin.x + 6.0, cur_scr.y),
+                    ImVec2(wmax.x - 6.0, max(cur_scr.y + 4.0, clip_bottom)),
+                    True,
+                )
                 imgui.push_style_color(imgui.Col_.text, th.text_muted)
-                imgui.text_wrapped(summ)
+                for ln in lines:
+                    imgui.text_unformatted(ln)
                 imgui.pop_style_color()
+                imgui.pop_clip_rect()
 
                 # Bottom Action Bar pinned to bottom of card
                 imgui.set_cursor_pos_y(card_h - 32.0)
