@@ -51,6 +51,25 @@ from .i18n import (
 from .launcher import FlowLauncherModal
 from .modals import AiAssistModal, DetailInspector, EditAppModal, MergeTranslateModal, SettingsModal
 from .textures import TextureCache
+from .widgets import (
+    BUILTIN_ICONS,
+    compact_button,
+    compact_icon_button,
+    draw_bolt_icon,
+    draw_bolt_small_icon,
+    draw_external_link_icon,
+    draw_grid_icon,
+    draw_image_icon,
+    draw_info_icon,
+    draw_link_icon,
+    draw_list_icon,
+    draw_merge_icon,
+    draw_play_small_icon,
+    draw_shield_icon,
+    draw_sparkle_icon,
+    draw_star_filled_icon,
+    draw_star_outline_icon,
+)
 
 # Register PortableHub's signature Cyber Obsidian palette into imgui-kit
 CYBER_OBSIDIAN_PALETTE = palette_from_dict(
@@ -94,66 +113,6 @@ DESKTOP_THEME_CONFIG = ThemeConfig(
     popup_rounding=10.0,
     tab_rounding=7.0,
 )
-
-# Custom crisp vector icons for imgui-kit IconButton (signature: dl, cx, cy, col)
-def _draw_bolt_icon(dl, cx: float, cy: float, col: int) -> None:
-    pts = [
-        ImVec2(cx + 1.0, cy - 6.5),
-        ImVec2(cx - 4.5, cy + 0.8),
-        ImVec2(cx - 0.3, cy + 0.8),
-        ImVec2(cx - 1.5, cy + 6.5),
-        ImVec2(cx + 4.5, cy - 0.8),
-        ImVec2(cx + 0.3, cy - 0.8),
-    ]
-    dl.add_polyline(pts, col, 1.5, imgui.ImDrawFlags_.closed)
-
-
-def _draw_image_icon(dl, cx: float, cy: float, col: int) -> None:
-    dl.add_rect(ImVec2(cx - 6.5, cy - 5.2), ImVec2(cx + 6.5, cy + 5.2), col, 2.0, 1.4)
-    dl.add_circle_filled(ImVec2(cx - 2.6, cy - 1.8), 1.4, col)
-    pts = [
-        ImVec2(cx - 5.5, cy + 4.4),
-        ImVec2(cx - 1.5, cy + 0.6),
-        ImVec2(cx + 1.0, cy + 2.8),
-        ImVec2(cx + 3.2, cy + 0.2),
-        ImVec2(cx + 5.8, cy + 4.4),
-    ]
-    dl.add_polyline(pts, col, 1.4, 0)
-
-
-def _draw_link_icon(dl, cx: float, cy: float, col: int) -> None:
-    dl.add_rect(ImVec2(cx - 6.8, cy - 2.6), ImVec2(cx - 0.4, cy + 2.6), col, 2.6, 1.5)
-    dl.add_rect(ImVec2(cx + 0.4, cy - 2.6), ImVec2(cx + 6.8, cy + 2.6), col, 2.6, 1.5)
-    dl.add_line(ImVec2(cx - 2.4, cy), ImVec2(cx + 2.4, cy), col, 1.6)
-
-
-def _draw_merge_icon(dl, cx: float, cy: float, col: int) -> None:
-    dl.add_circle(ImVec2(cx - 4.2, cy - 4.2), 2.1, col, 0, 1.4)
-    dl.add_circle(ImVec2(cx - 4.2, cy + 4.2), 2.1, col, 0, 1.4)
-    dl.add_circle(ImVec2(cx + 4.2, cy + 3.2), 2.1, col, 0, 1.4)
-    dl.add_line(ImVec2(cx - 4.2, cy - 2.0), ImVec2(cx - 4.2, cy + 2.0), col, 1.5)
-    dl.add_bezier_cubic(
-        ImVec2(cx - 4.2, cy - 1.8),
-        ImVec2(cx - 4.2, cy + 2.2),
-        ImVec2(cx + 0.5, cy + 3.2),
-        ImVec2(cx + 2.0, cy + 3.2),
-        col,
-        1.5,
-    )
-
-
-def _draw_grid_icon(dl, cx: float, cy: float, col: int) -> None:
-    dl.add_rect(ImVec2(cx - 5.5, cy - 5.5), ImVec2(cx - 1.0, cy - 1.0), col, 1.2, 1.4)
-    dl.add_rect(ImVec2(cx + 1.0, cy - 5.5), ImVec2(cx + 5.5, cy - 1.0), col, 1.2, 1.4)
-    dl.add_rect(ImVec2(cx - 5.5, cy + 1.0), ImVec2(cx - 1.0, cy + 5.5), col, 1.2, 1.4)
-    dl.add_rect(ImVec2(cx + 1.0, cy + 1.0), ImVec2(cx + 5.5, cy + 5.5), col, 1.2, 1.4)
-
-
-def _draw_list_icon(dl, cx: float, cy: float, col: int) -> None:
-    for dy in (-4.0, 0.0, 4.0):
-        dl.add_circle_filled(ImVec2(cx - 5.2, cy + dy), 1.2, col)
-        dl.add_line(ImVec2(cx - 2.2, cy + dy), ImVec2(cx + 5.8, cy + dy), col, 1.6)
-
 
 _ICON_PNG = STATIC_DIR / "portablehub_icon.png"
 
@@ -285,13 +244,13 @@ class PortableHubDesktopApp(DesktopApp):
                 ),
                 IconButton(
                     "##tb_shots",
-                    _draw_image_icon,
+                    draw_image_icon,
                     self.backend.fetch_all_screenshots_async,
                     tooltip=lambda: tr(self._lang, "btn_fetch_shots_title"),
                 ),
                 IconButton(
                     "##tb_lnk",
-                    _draw_link_icon,
+                    draw_link_icon,
                     self.backend.create_all_shortcuts_async,
                     tooltip=lambda: tr(self._lang, "btn_shortcuts_title"),
                 ),
@@ -303,7 +262,7 @@ class PortableHubDesktopApp(DesktopApp):
                 ),
                 IconButton(
                     "##tb_merge",
-                    _draw_merge_icon,
+                    draw_merge_icon,
                     lambda: self.merge_modal.open("import"),
                     tooltip=lambda: tr(self._lang, "btn_merge_i18n_title"),
                 ),
@@ -334,21 +293,21 @@ class PortableHubDesktopApp(DesktopApp):
         # Compact icon buttons for Quick Launcher & View Switcher
         self.btn_launcher_icon = IconButton(
             "##tb_launcher_ic",
-            _draw_bolt_icon,
+            draw_bolt_icon,
             self.launcher.open,
             variant="accent",
             tooltip=lambda: tr(self._lang, "launcher_btn_title"),
         )
         self.btn_view_grid = IconButton(
             "##vm_grid_ic",
-            _draw_grid_icon,
+            draw_grid_icon,
             lambda: self._set_view_mode("grid"),
             active=lambda: self.view_mode == "grid",
             tooltip=lambda: tr(self._lang, "view_grid_title"),
         )
         self.btn_view_list = IconButton(
             "##vm_list_ic",
-            _draw_list_icon,
+            draw_list_icon,
             lambda: self._set_view_mode("list"),
             active=lambda: self.view_mode == "list",
             tooltip=lambda: tr(self._lang, "view_list_title"),
@@ -819,7 +778,7 @@ class PortableHubDesktopApp(DesktopApp):
         gap = 10.0
         cols = max(1, min(4, int((avail_w + gap) // 295.0)))
         card_w = max(220.0, (avail_w - gap * (cols - 1)) / cols)
-        card_h = 198.0
+        card_h = 208.0
 
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         for idx, item in enumerate(apps):
@@ -871,13 +830,17 @@ class PortableHubDesktopApp(DesktopApp):
                 imgui.text_colored(th.text_muted, sub)
                 imgui.end_group()
 
-                # Top-right favorite star
-                imgui.set_cursor_pos(ImVec2(card_w - 32.0, 8.0))
-                fav_sym = "★" if item.get("favorite") else "☆"
-                imgui.push_style_color(imgui.Col_.text, th.gold if item.get("favorite") else th.text_muted)
-                if imgui.small_button(f"{fav_sym}##fav"):
+                # Top-right favorite star (26x26 centered vector icon)
+                imgui.set_cursor_pos(ImVec2(card_w - 34.0, 8.0))
+                is_fav = bool(item.get("favorite"))
+                if compact_icon_button(
+                    "fav",
+                    draw_star_filled_icon if is_fav else draw_star_outline_icon,
+                    size=26.0,
+                    fg_col=th.gold if is_fav else th.text_muted,
+                ):
                     self.backend.toggle_favorite(folder)
-                imgui.pop_style_color()
+                tooltip(tr(lg, "btn_fav_title"))
 
                 # Row 2: Relative path + category + size
                 imgui.set_cursor_pos_y(50.0)
@@ -890,6 +853,7 @@ class PortableHubDesktopApp(DesktopApp):
                 tooltip(tr(lg, "dt_copy_path_tip"))
 
                 # Row 3: Version + update status + inline ⚡ auto-update
+                row3_y = imgui.get_cursor_pos_y()
                 ver_s = f"v{item['local_version']}" if item.get("local_version") else tr(lg, "ver_unknown")
                 imgui.text_colored(th.text, ver_s)
                 imgui.same_line(0.0, 6.0)
@@ -899,9 +863,10 @@ class PortableHubDesktopApp(DesktopApp):
                 if ust == "update_available":
                     imgui.text_colored(th.red, f"NEW v{item.get('latest_version', '')}")
                     if item.get("auto_update_supported"):
-                        imgui.same_line(0.0, 5.0)
+                        imgui.same_line(0.0, 6.0)
+                        imgui.set_cursor_pos_y(max(0.0, row3_y - 2.0))
                         with success_button(th):
-                            if imgui.small_button("⚡##au"):
+                            if compact_icon_button("au", draw_bolt_small_icon, size=22.0):
                                 self.confirm_auto_update(item)
                         tooltip(tr(lg, "btn_auto_upd_title"))
                 elif ust == "up_to_date":
@@ -912,14 +877,15 @@ class PortableHubDesktopApp(DesktopApp):
                     imgui.text_colored(th.text_muted, tr(lg, "ver_unchecked"))
 
                 # Row 4: Summary (clamped cleanly to available lines above bottom action bar)
+                imgui.set_cursor_pos_y(max(imgui.get_cursor_pos_y(), row3_y + 24.0))
                 summ = " ".join(get_app_loc(item, "summary", lg).split())
                 lh = max(16.0, imgui.get_text_line_height_with_spacing())
-                avail_sum_h = (card_h - 40.0) - imgui.get_cursor_pos_y()
+                avail_sum_h = (card_h - 44.0) - imgui.get_cursor_pos_y()
                 max_lines = max(1, min(3, int(avail_sum_h // lh)))
                 sum_max_w = max(100.0, card_w - 20.0)
                 lines = self._wrap_clamped_lines(summ, sum_max_w, max_lines)
                 cur_scr = imgui.get_cursor_screen_pos()
-                clip_bottom = min(wmin.y + card_h - 38.0, cur_scr.y + max_lines * lh)
+                clip_bottom = min(wmin.y + card_h - 42.0, cur_scr.y + max_lines * lh)
                 imgui.push_clip_rect(
                     ImVec2(wmin.x + 6.0, cur_scr.y),
                     ImVec2(wmax.x - 6.0, max(cur_scr.y + 4.0, clip_bottom)),
@@ -931,41 +897,41 @@ class PortableHubDesktopApp(DesktopApp):
                 imgui.pop_style_color()
                 imgui.pop_clip_rect()
 
-                # Bottom Action Bar pinned to bottom of card
-                imgui.set_cursor_pos_y(card_h - 32.0)
+                # Bottom Action Bar pinned to bottom of card (26px tall, pixel-centered icons)
+                imgui.set_cursor_pos_y(card_h - 35.0)
                 has_exe = bool(item.get("exe_path"))
                 if has_exe:
                     with accent_button(th):
-                        if imgui.small_button(f"▶ {tr(lg, 'btn_launch')}##run"):
+                        if compact_button(f"{tr(lg, 'btn_launch')}##run", height=26.0, pad_x=9.0, icon_fn=draw_play_small_icon):
                             self.backend.launch_app(folder)
                 else:
-                    if imgui.small_button(f"📂 {tr(lg, 'btn_open_dir')}##dir"):
+                    if compact_button(f"{tr(lg, 'btn_open_dir')}##dir", height=26.0, pad_x=9.0, icon_fn=BUILTIN_ICONS["folder"]):
                         self.backend.open_folder(folder, "auto")
                 imgui.same_line(0.0, 5.0)
-                if imgui.small_button("📂##open"):
+                if compact_icon_button("open", BUILTIN_ICONS["folder"], size=26.0):
                     self.backend.open_folder(folder, "auto")
                 tooltip(tr(lg, "btn_open_dir_title"))
-                imgui.same_line(0.0, 4.0)
-                if imgui.small_button("↻##chk"):
+                imgui.same_line(0.0, 5.0)
+                if compact_icon_button("chk", BUILTIN_ICONS["refresh"], size=26.0):
                     self.backend.check_single_update_async(folder)
                 tooltip(tr(lg, "btn_check_upd_title"))
-                imgui.same_line(0.0, 4.0)
+                imgui.same_line(0.0, 5.0)
                 if has_exe:
-                    if imgui.small_button("🛡##vt"):
+                    if compact_icon_button("vt", draw_shield_icon, size=26.0):
                         self.backend.run_security_scan_async(folder, "local")
                     tooltip(tr(lg, "detail_sec_local_btn"))
-                    imgui.same_line(0.0, 4.0)
-                if imgui.small_button("ⓘ##det"):
+                    imgui.same_line(0.0, 5.0)
+                if compact_icon_button("det", draw_info_icon, size=26.0):
                     self.select_app(folder, open_inspector=True)
                 tooltip(tr(lg, "btn_detail_title"))
                 if item.get("homepage") or item.get("repo_url"):
-                    imgui.same_line(0.0, 4.0)
-                    if imgui.small_button("↗##web"):
+                    imgui.same_line(0.0, 5.0)
+                    if compact_icon_button("web", draw_external_link_icon, size=26.0):
                         webbrowser.open(item.get("homepage") or item.get("repo_url"))
                     tooltip(tr(lg, "detail_meta_homepage"))
                 else:
-                    imgui.same_line(0.0, 4.0)
-                    if imgui.small_button("✨##ai"):
+                    imgui.same_line(0.0, 5.0)
+                    if compact_icon_button("ai", draw_sparkle_icon, size=26.0):
                         self.ai_modal.open(folder)
                     tooltip(tr(lg, "btn_ai_title"))
 
@@ -975,7 +941,7 @@ class PortableHubDesktopApp(DesktopApp):
 
     def _render_compact_list(self, apps: List[Dict[str, Any]], th, lg: str) -> None:
         """Pixel-aligned compact list matching Web compact layout with ImGuiListClipper."""
-        row_h = 56.0
+        row_h = 58.0
         clipper = imgui.ListClipper()
         clipper.begin(len(apps), row_h + 4.0)
         dl = imgui.get_window_draw_list()
@@ -996,9 +962,9 @@ class PortableHubDesktopApp(DesktopApp):
                 dl.add_rect_filled(p0, p1, u32(bg), 9.0)
                 dl.add_rect(p0, p1, u32(bdr), 9.0)
 
-                # Column layout: Identity | Stacked Version (170px) | Fixed Action Slot (230px)
+                # Column layout: Identity | Stacked Version (175px) | Fixed Action Slot (236px)
                 ver_w = 175.0
-                act_w = 232.0
+                act_w = 236.0
                 id_w = max(180.0, avail_w - ver_w - act_w - 24.0)
 
                 # Clickable hit area for left + middle columns
@@ -1047,39 +1013,56 @@ class PortableHubDesktopApp(DesktopApp):
 
                 # Inline ⚡ button right after NEW version (without shifting right action bar!)
                 if ust == "update_available" and item.get("auto_update_supported"):
-                    imgui.set_cursor_screen_pos(ImVec2(vx + 132.0, p0.y + 27.0))
+                    imgui.set_cursor_screen_pos(ImVec2(vx + 132.0, p0.y + 28.0))
                     with success_button(th):
-                        if imgui.small_button("⚡##lau"):
+                        if compact_icon_button("lau", draw_bolt_small_icon, size=22.0):
                             self.confirm_auto_update(item)
                     tooltip(tr(lg, "btn_auto_upd_title"))
 
-                # Fixed 5-slot Right Action Bar (always pixel-aligned!)
+                # Fixed 5-slot Right Action Bar (26px tall, pixel-centered vertically!)
                 ax = p1.x - act_w
-                imgui.set_cursor_screen_pos(ImVec2(ax, p0.y + 15.0))
+                imgui.set_cursor_screen_pos(ImVec2(ax, p0.y + (row_h - 26.0) * 0.5))
                 has_exe = bool(item.get("exe_path"))
                 if has_exe:
                     with accent_button(th):
-                        if imgui.small_button(f"▶ {tr(lg, 'btn_launch')}##lrun"):
+                        if compact_button(
+                            f"{tr(lg, 'btn_launch')}##lrun",
+                            height=26.0,
+                            pad_x=9.0,
+                            icon_fn=draw_play_small_icon,
+                            min_w=82.0,
+                        ):
                             self.backend.launch_app(folder)
                 else:
-                    if imgui.small_button(f"📂 {tr(lg, 'btn_open_dir')}##ldir"):
+                    if compact_button(
+                        f"{tr(lg, 'btn_open_dir')}##ldir",
+                        height=26.0,
+                        pad_x=9.0,
+                        icon_fn=BUILTIN_ICONS["folder"],
+                        min_w=82.0,
+                    ):
                         self.backend.open_folder(folder, "auto")
-                imgui.same_line(0.0, 5.0)
-                if imgui.small_button("📂##lopen"):
+                imgui.same_line(0.0, 6.0)
+                if compact_icon_button("lopen", BUILTIN_ICONS["folder"], size=26.0):
                     self.backend.open_folder(folder, "auto")
                 tooltip(tr(lg, "btn_open_dir_title"))
-                imgui.same_line(0.0, 4.0)
-                if imgui.small_button("↻##lchk"):
+                imgui.same_line(0.0, 5.0)
+                if compact_icon_button("lchk", BUILTIN_ICONS["refresh"], size=26.0):
                     self.backend.check_single_update_async(folder)
                 tooltip(tr(lg, "btn_check_upd_title"))
-                imgui.same_line(0.0, 4.0)
-                if imgui.small_button("🛡##lvt"):
+                imgui.same_line(0.0, 5.0)
+                if compact_icon_button("lvt", draw_shield_icon, size=26.0):
                     if has_exe:
                         self.backend.run_security_scan_async(folder, "local")
                 tooltip(tr(lg, "detail_sec_local_btn"))
-                imgui.same_line(0.0, 4.0)
-                fav_sym = "★" if item.get("favorite") else "☆"
-                if imgui.small_button(f"{fav_sym}##lfav"):
+                imgui.same_line(0.0, 5.0)
+                is_fav = bool(item.get("favorite"))
+                if compact_icon_button(
+                    "lfav",
+                    draw_star_filled_icon if is_fav else draw_star_outline_icon,
+                    size=26.0,
+                    fg_col=th.gold if is_fav else th.text_muted,
+                ):
                     self.backend.toggle_favorite(folder)
                 tooltip(tr(lg, "btn_fav_title"))
 

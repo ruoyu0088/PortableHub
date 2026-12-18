@@ -25,6 +25,7 @@ from .i18n import (
     get_auto_update_notes,
     tr,
 )
+from .widgets import compact_button
 
 if TYPE_CHECKING:
     from .app import PortableHubDesktopApp
@@ -797,12 +798,12 @@ class FlowLauncherModal:
                 badge_lbl = tr(lang, "la_badge_user") if is_user else tr(lang, "la_badge_config")
                 imgui.text_colored(th.purple if is_user else th.text_muted, f"[{badge_lbl}]")
                 imgui.same_line(max(280.0, imgui.get_content_region_avail().x - 140.0))
-                if imgui.small_button(tr(lang, "la_btn_edit") if is_user else tr(lang, "la_btn_fork")):
+                if compact_button(tr(lang, "la_btn_edit") if is_user else tr(lang, "la_btn_fork"), height=25.0):
                     self._load_action_to_form(act)
                 if is_user:
                     imgui.same_line(0.0, 6.0)
                     with danger_button(th):
-                        if imgui.small_button(tr(lang, "la_btn_del")):
+                        if compact_button(tr(lang, "la_btn_del"), height=25.0):
                             self.app.backend.delete_launcher_action(act["id"])
                             self.app.toast(tr(lang, "toast_action_deleted"), "info")
                 imgui.pop_id()
@@ -821,9 +822,9 @@ class FlowLauncherModal:
                 ("google", "Google"),
                 ("copy_cd", "Copy cd"),
             ):
-                if imgui.small_button(f"{p_lbl}##pre_{p_key}"):
+                if compact_button(f"{p_lbl}##pre_{p_key}", height=25.0, pad_x=9.0):
                     self._apply_preset(p_key)
-                imgui.same_line(0.0, 4.0)
+                imgui.same_line(0.0, 5.0)
             imgui.new_line()
 
             _, self._la_name = imgui.input_text(tr(lang, "la_name"), self._la_name)

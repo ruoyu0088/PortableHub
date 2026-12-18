@@ -38,6 +38,17 @@ from .i18n import (
     get_cat_name,
     tr,
 )
+from .widgets import (
+    BUILTIN_ICONS,
+    compact_button,
+    compact_icon_button,
+    draw_close_icon,
+    draw_play_small_icon,
+    draw_star_filled_icon,
+    draw_star_outline_icon,
+    draw_upload_icon,
+    measure_compact_button,
+)
 
 if TYPE_CHECKING:
     from .app import PortableHubDesktopApp
@@ -129,20 +140,32 @@ class DetailInspector:
             imgui.spacing()
 
             # --- Auto-wrapping CTA Action Bars (never clip on narrow inspector!) ---
-            def _wrap_btn(label: str, action, *, style_ctx=None, small: bool = False, tip: str = "", first_in_row: bool = False) -> None:
-                pad_x = imgui.get_style().frame_padding.x * 2.0
-                bw = imgui.calc_text_size(label.split("##", 1)[0]).x + pad_x + 4.0
+            def _wrap_btn(
+                label: str,
+                action,
+                *,
+                style_ctx=None,
+                small: bool = False,
+                tip: str = "",
+                first_in_row: bool = False,
+                icon_fn=None,
+            ) -> None:
+                if small:
+                    bw = measure_compact_button(label, pad_x=10.0, has_icon=icon_fn is not None)
+                else:
+                    pad_x = imgui.get_style().frame_padding.x * 2.0
+                    bw = imgui.calc_text_size(label.split("##", 1)[0]).x + pad_x + (16.0 if icon_fn else 4.0)
                 if not first_in_row:
-                    rem = imgui.get_content_region_avail().x
                     prev_end = imgui.get_item_rect_max().x
                     win_right = imgui.get_window_pos().x + imgui.get_window_width() - imgui.get_style().window_padding.x - 10.0
                     if prev_end + 6.0 + bw <= win_right:
                         imgui.same_line(0.0, 6.0)
+                btn_h = 26.0 if small else max(28.0, imgui.get_frame_height())
                 if style_ctx is not None:
                     with style_ctx:
-                        clicked = imgui.small_button(label) if small else imgui.button(label)
+                        clicked = compact_button(label, height=btn_h, pad_x=10.0, icon_fn=icon_fn) if (small or icon_fn) else imgui.button(label)
                 else:
-                    clicked = imgui.small_button(label) if small else imgui.button(label)
+                    clicked = compact_button(label, height=btn_h, pad_x=10.0, icon_fn=icon_fn) if (small or icon_fn) else imgui.button(label)
                 if tip:
                     tooltip(tip)
                 if clicked:
@@ -150,14 +173,26 @@ class DetailInspector:
 
             first_p = True
             if has_exe:
-                _wrap_btn(f"▶ {tr(lang, 'btn_launch')}##ins_run", lambda: be.launch_app(folder), style_ctx=accent_button(th), first_in_row=first_p)
+                _wrap_btn(f"{tr(lang, 'btn_launch')}##ins_run", lambda: be.launch_app(folder), style_ctx=accent_button(th), icon_fn=draw_play_small_icon, first_in_row=first_p)
                 first_p = False
             if be.has_doublecmd:
-                _wrap_btn(f"📂 {tr(lang, 'dt_open_dc')}##ins_dc", lambda: be.open_folder(folder, "doublecmd"), tip=tr(lang, "dt_open_dc_tip"), first_in_row=first_p)
+                _wrap_btn(f"{tr(lang, 'dt_open_dc')}##ins_dc", lambda: be.open_folder(folder, "doublecmd"), icon_fn=BUILTIN_ICONS["folder"], tip=tr(lang, "dt_open_dc_tip"), first_in_row=first_p)
                 first_p = False
-            _wrap_btn(f"🗂 {tr(lang, 'dt_open_exp')}##ins_exp", lambda: be.open_folder(folder, "explorer"), tip=tr(lang, "dt_open_exp_tip"), first_in_row=first_p)
-            fav_lbl = "★" if item.get("favorite") else "☆"
-            _wrap_btn(f"{fav_lbl}##ins_fav", lambda: be.toggle_favorite(folder), tip=tr(lang, "btn_fav_title"), first_in_row=False)
+            _wrap_btn(f"{tr(lang, 'dt_open_exp')}##ins_exp", lambda: be.open_folder(folder, "explorer"), icon_fn=BUILTIN_ICONS["folder"], tip=tr(lang, "dt_open_exp_tip"), first_in_row=first_p)
+            fav_sz = max(28.0, imgui.get_frame_height())
+            prev_end = imgui.get_item_rect_max().x
+            win_right = imgui.get_window_pos().x + imgui.get_window_width() - imgui.get_style().window_padding.x - 10.0
+            if prev_end + 6.0 + fav_sz <= win_right:
+                imgui.same_line(0.0, 6.0)
+            is_fav = bool(item.get("favorite"))
+            if compact_icon_button(
+                "ins_fav",
+                draw_star_filled_icon if is_fav else draw_star_outline_icon,
+                size=fav_sz,
+                fg_col=th.gold if is_fav else th.text_muted,
+            ):
+                be.toggle_favorite(folder)
+            tooltip(tr(lang, "btn_fav_title"))
 
             # Secondary CTA row (auto-wraps cleanly)
             first_s = True
@@ -182,11 +217,11 @@ class DetailInspector:
             active_shot = local_shots[self.gallery_idx] if local_shots else ""
 
             def _shot_header_tools() -> None:
-                if imgui.small_button(f"↻##fetch_sh"):
+                if compact_icon_button("fetch_sh", BUILTIN_ICONS["refresh"], size=24.0):
                     be.fetch_screenshots_one_async(folder)
                 tooltip(tr(lang, "detail_fetch_shots"))
-                imgui.same_line(0.0, 4.0)
-                if imgui.small_button(f"⬆##up_sh"):
+                imgui.same_line(0.0, 5.0)
+                if compact_icon_button("up_sh", draw_upload_icon, size=24.0):
                     self.app.dialogs.open_file(
                         tr(lang, "dt_browse_img"),
                         filters=["Images", "*.png *.jpg *.jpeg *.webp *.bmp", "All Files", "*.*"],
@@ -194,9 +229,9 @@ class DetailInspector:
                     )
                 tooltip(tr(lang, "detail_upload_shot"))
                 if active_shot:
-                    imgui.same_line(0.0, 4.0)
+                    imgui.same_line(0.0, 5.0)
                     with danger_button(th):
-                        if imgui.small_button("×##del_sh"):
+                        if compact_icon_button("del_sh", draw_close_icon, size=24.0):
                             be.delete_screenshot(folder, active_shot)
                     tooltip(tr(lang, "detail_delete_shot"))
 
@@ -226,12 +261,12 @@ class DetailInspector:
                     imgui.spacing()
                     for idx_s in range(len(local_shots)):
                         if idx_s > 0:
-                            imgui.same_line(0.0, 4.0)
+                            imgui.same_line(0.0, 5.0)
                         if idx_s == self.gallery_idx:
                             with accent_button(th):
-                                imgui.small_button(f"#{idx_s + 1}##sh_tab_{idx_s}")
+                                compact_button(f"#{idx_s + 1}##sh_tab_{idx_s}", height=24.0, pad_x=9.0)
                         else:
-                            if imgui.small_button(f"#{idx_s + 1}##sh_tab_{idx_s}"):
+                            if compact_button(f"#{idx_s + 1}##sh_tab_{idx_s}", height=24.0, pad_x=9.0):
                                 self.gallery_idx = idx_s
 
             imgui.spacing()
@@ -310,15 +345,15 @@ class DetailInspector:
                 imgui.spacing()
                 if has_exe:
                     with teal_button(th):
-                        if imgui.small_button(f"{tr(lang, 'detail_sec_local_btn')}##ins_vtl"):
+                        if compact_button(f"{tr(lang, 'detail_sec_local_btn')}##ins_vtl", height=26.0):
                             be.run_security_scan_async(folder, "local")
                     imgui.same_line(0.0, 6.0)
-                    if imgui.small_button(f"{tr(lang, 'detail_sec_vt_web')}##ins_vtw"):
+                    if compact_button(f"{tr(lang, 'detail_sec_vt_web')}##ins_vtw", height=26.0):
                         be.open_vt_web_report_async(folder)
-                    if imgui.small_button("✅ 0/72##ins_vt0"):
+                    if compact_button("✅ 0/72##ins_vt0", height=26.0):
                         be.record_vt_manual(folder, 0, 72)
                     imgui.same_line(0.0, 6.0)
-                    if imgui.small_button(f"{tr(lang, 'detail_sec_vt_record')}##ins_vtm"):
+                    if compact_button(f"{tr(lang, 'detail_sec_vt_record')}##ins_vtm", height=26.0):
                         self._open_vt_manual_popup(folder)
                 else:
                     imgui.text_colored(th.text_muted, tr(lang, "detail_sec_no_exe"))
@@ -456,7 +491,7 @@ class EditAppModal:
             imgui.text_colored(th.accent, f"✎ {tr(lang, 'edit_modal_title')} · {self._folder}")
             imgui.same_line(max(300.0, imgui.get_window_width() - 260.0))
             with purple_button(th):
-                if imgui.small_button(tr(lang, "detail_ai_btn")):
+                if compact_button(tr(lang, "detail_ai_btn"), height=26.0):
                     imgui.close_current_popup()
                     self.app.ai_modal.open(self._folder)
             imgui.separator()
@@ -756,7 +791,7 @@ class MergeTranslateModal:
         if opened:
             imgui.text_colored(th.accent, tr(lang, "merge_modal_title"))
             imgui.same_line(imgui.get_window_width() - 40.0)
-            if imgui.small_button("×##mt_close"):
+            if compact_icon_button("mt_close", draw_close_icon, size=24.0):
                 imgui.close_current_popup()
             imgui.push_style_color(imgui.Col_.text, th.text_muted)
             imgui.text_wrapped(tr(lang, "merge_modal_desc"))
@@ -833,18 +868,18 @@ class MergeTranslateModal:
                     nTr=c["needs_translation"],
                 )
                 imgui.text_colored(th.accent, summary)
-                if imgui.small_button(tr(lang, "merge_select_changed")):
+                if compact_button(tr(lang, "merge_select_changed"), height=26.0):
                     self._selected = {
                         it["incoming_key"]
                         for it in self._preview["items"]
                         if it["status"] in ("new", "update") or it.get("local_will_update")
                     }
                 imgui.same_line(0.0, 6.0)
-                if imgui.small_button(tr(lang, "merge_select_none")):
+                if compact_button(tr(lang, "merge_select_none"), height=26.0):
                     self._selected.clear()
                 imgui.same_line(0.0, 16.0)
                 with success_button(th):
-                    if imgui.small_button(tr(lang, "merge_btn_apply")):
+                    if compact_button(tr(lang, "merge_btn_apply"), height=26.0):
                         self._apply_merge(lang)
 
                 imgui.spacing()
@@ -905,7 +940,7 @@ class MergeTranslateModal:
 
     def _render_translate_tab(self, th, lang: str, body_h: float) -> None:
         if imgui.begin_child("##mt_tr_body", ImVec2(0.0, body_h)):
-            if imgui.small_button(tr(lang, "tr_refresh_btn")):
+            if compact_button(tr(lang, "tr_refresh_btn"), height=26.0):
                 self._refresh_missing()
             imgui.same_line(0.0, 12.0)
             if self._missing_count == 0:
@@ -922,7 +957,7 @@ class MergeTranslateModal:
                     self._batch_index = 0
                     self._load_batch_prompt()
                 imgui.same_line(0.0, 10.0)
-                if imgui.small_button(tr(lang, "tr_prev_batch")) and self._batch_index > 0:
+                if compact_button(tr(lang, "tr_prev_batch"), height=26.0) and self._batch_index > 0:
                     self._batch_index -= 1
                     self._load_batch_prompt()
                 imgui.same_line(0.0, 6.0)
@@ -931,12 +966,12 @@ class MergeTranslateModal:
                     tr(lang, "tr_batch_label", cur=self._batch_index + 1, total=self._total_batches, count=len(self._batch_keys)),
                 )
                 imgui.same_line(0.0, 6.0)
-                if imgui.small_button(tr(lang, "tr_next_batch")) and self._batch_index < self._total_batches - 1:
+                if compact_button(tr(lang, "tr_next_batch"), height=26.0) and self._batch_index < self._total_batches - 1:
                     self._batch_index += 1
                     self._load_batch_prompt()
                 imgui.same_line(0.0, 12.0)
                 with accent_button(th):
-                    if imgui.small_button(tr(lang, "tr_copy_prompt")):
+                    if compact_button(tr(lang, "tr_copy_prompt"), height=26.0):
                         copy_text(self._tr_prompt)
                         self.app.toast(tr(lang, "tr_copied_prompt"), "ok")
 
