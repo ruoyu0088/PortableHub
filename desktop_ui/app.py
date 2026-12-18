@@ -18,6 +18,7 @@ from imgui_kit import (
     SplitPane,
     StatusBadge,
     StatusBar,
+    THEME_LABELS,
     ThemeConfig,
     Toolbar,
     ToolbarButton,
@@ -73,9 +74,14 @@ CYBER_OBSIDIAN_PALETTE = palette_from_dict(
         "teal": "#06B6D4",
         "gold": "#FBBF24",
     },
-    display_name={"zh": "赛博暗夜 (Cyber)", "en": "Cyber Obsidian", "ja": "サイバー暗夜"},
+    display_name="Cyber Obsidian",
 )
 register_theme(CYBER_OBSIDIAN_PALETTE)
+THEME_LABELS["cyber_obsidian"] = {
+    "zh": "赛博暗夜 (Cyber)",
+    "en": "Cyber Obsidian",
+    "ja": "サイバー暗夜 (Cyber)",
+}
 
 DESKTOP_THEME_CONFIG = ThemeConfig(
     window_padding=(10.0, 8.0),
