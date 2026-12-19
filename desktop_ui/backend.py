@@ -738,20 +738,26 @@ class PortableHubBackend:
         self._run_bg(_work)
 
     def record_vt_manual(self, folder: str, malicious: int, total_engines: int) -> None:
-        with self._lock:
-            db = load_saved_db()
-            item = db.get("apps", {}).get(folder)
-            if not item:
-                return
-            exe_str = item.get("exe_path") or ""
-            sha = (item.get("vt_report") or {}).get("sha256", "")
-            if not sha and exe_str and Path(exe_str).is_file():
-                sha = compute_file_sha256(Path(exe_str))
-            rep = record_manual_vt_result(sha, malicious, total_engines, item.get("vt_report"))
-            item["vt_report"] = rep
-            save_db(db)
-        self.reload_sync(emit_signal=True)
-        self.toast_requested.emit_queued(f"已记录 VirusTotal 结果：{malicious}/{total_engines}", "ok")
+        try:
+            with self._lock:
+                db = load_saved_db()
+                item = db.get("apps", {}).get(folder)
+                if not item:
+                    return
+                exe_str = item.get("exe_path") or ""
+                exe_path = Path(exe_str) if exe_str else Path("__no_exe__")
+                rep = record_manual_vt_result(
+                    exe_path,
+                    malicious,
+                    total_engines,
+                    existing_report=item.get("vt_report"),
+                )
+                item["vt_report"] = rep
+                save_db(db)
+            self.reload_sync(emit_signal=True)
+            self.toast_requested.emit_queued(f"已记录 VirusTotal 结果：{malicious}/{total_engines}", "ok")
+        except Exception as e:
+            self.toast_requested.emit_queued(f"记录安全结果失败: {e}", "err")
 
     # ---------- Edit App & Settings ----------
     def save_app_edits(self, folder: str, updates: Dict[str, Any]) -> None:
