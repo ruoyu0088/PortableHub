@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cyber">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortableHub — Native Desktop &amp; Web Command Center for Windows Portable Apps</title>
+  <meta name="description" content="A sleek, zero-bloat Native Dear ImGui Desktop & FastAPI Web command center for discovering, auditing, launching, and safely auto-updating Windows portable applications." />
+  <link rel="icon" type="image/png" href="assets/portablehub_icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-cyan" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-pink" aria-hidden="true"></div>
+
+  <!-- Top Navigation Bar (mirrors PortableHub's integrated titlebar) -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="PortableHub Home">
+        <img src="assets/portablehub_icon.png" alt="PortableHub Icon" class="brand-icon" width="28" height="28" />
+        <span class="brand-name">PORTABLE <span class="brand-slash">//</span> HUB</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#preview">Preview</a>
+        <a href="#editions">Editions</a>
+        <a href="#features">Features</a>
+        <a href="#recipes">Auto-Update</a>
+        <a href="#quickstart">Quick Start</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-open-launcher" class="btn btn-launcher" type="button" title="Try interactive Ctrl+K Launcher demo">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="9,1.5 3.5,8.5 7.5,8.5 6.5,14.5 12.5,7.5 8.5,7.5" />
+          </svg>
+          <span>Try Launcher</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+
+        <button id="btn-theme-toggle" class="btn btn-icon" type="button" title="Toggle Cyber Obsidian / Light theme" aria-label="Toggle color theme">
+          <svg id="theme-icon-sun" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="10" cy="10" r="3.6" />
+            <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" />
+          </svg>
+          <svg id="theme-icon-moon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" style="display:none">
+            <path d="M16.5 12.6A6.8 6.8 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" />
+          </svg>
+        </button>
+
+        <a class="btn btn-primary" href="https://github.com/ruoyu0088/PortableHub" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.16c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot-pulse"></span>
+            <span>WINDOWS 10 / 11 &nbsp;·&nbsp; NATIVE DEAR IMGUI + FASTAPI &nbsp;·&nbsp; OPEN SOURCE</span>
+          </div>
+          <h1>
+            One Sleek Command Center for Your
+            <span class="gradient-text">Windows Portable Apps</span>.
+          </h1>
+          <p class="hero-lead">
+            Drop <strong>PortableHub</strong> beside your portable apps and instantly unlock smart discovery,
+            concurrent release tracking, <strong>27 safe one-click auto-updaters</strong> with config preservation
+            and rollback, offline Windows Defender audits, and a built-in <code>Ctrl+K</code> Flow Launcher.
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="https://github.com/ruoyu0088/PortableHub" target="_blank" rel="noopener noreferrer">
+              <span>View on GitHub</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#quickstart">
+              <span>Quick Start</span>
+            </a>
+            <button id="btn-hero-launcher" class="btn btn-ghost btn-lg" type="button">
+              <span>⚡ Interactive Ctrl+K Demo</span>
+            </button>
+          </div>
+
+          <div class="hero-pills">
+            <div class="stat-pill"><span class="pill-val cyan">27</span><span class="pill-lbl">Auto-Update Recipes</span></div>
+            <div class="stat-pill"><span class="pill-val emerald">13</span><span class="pill-lbl">Native UI Themes</span></div>
+            <div class="stat-pill"><span class="pill-val purple">zh / en / ja</span><span class="pill-lbl">Trilingual Catalog</span></div>
+            <div class="stat-pill"><span class="pill-val gold">0 Quota</span><span class="pill-lbl">Local Security Audit</span></div>
+          </div>
+        </div>
+
+        <!-- Interactive Desktop Showcase Frame -->
+        <div id="preview" class="showcase-shell">
+          <div class="showcase-tabs" role="tablist" aria-label="Interface Views">
+            <button class="tab-btn active" role="tab" aria-selected="true" data-shot="grid">
+              <span class="tab-dot cyan"></span>Card Grid + Inspector
+            </button>
+            <button class="tab-btn" role="tab" aria-selected="false" data-shot="list">
+              <span class="tab-dot pink"></span>Compact List View
+            </button>
+            <button class="tab-btn" role="tab" aria-selected="false" data-shot="launcher">
+              <span class="tab-dot emerald"></span>Ctrl+K Flow Launcher
+            </button>
+            <button class="tab-btn" role="tab" aria-selected="false" data-shot="light">
+              <span class="tab-dot gold"></span>Light Mode &amp; i18n
+            </button>
+            <button id="btn-zoom-shot" class="tab-zoom" type="button" title="Inspect fullscreen">
+              <span>⤢ Fullscreen</span>
+            </button>
+          </div>
+
+          <div class="showcase-stage">
+            <img id="showcase-img" src="assets/desktop-cyber-grid.png" alt="PortableHub Native Desktop Edition — Cyber Obsidian Card Grid & Detail Inspector" loading="eager" />
+            <div class="showcase-caption">
+              <span id="showcase-caption-title" class="mono">Cyber Obsidian · Card Grid + Collapsible Detail Inspector</span>
+              <span id="showcase-caption-sub">Zero web server overhead · Native Win11 borderless window · 26px crisp vector action icons</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual Edition Architecture -->
+    <section id="editions" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">DUAL FRONTEND ARCHITECTURE</span>
+          <h2>Native Desktop Speed. Optional Local Web Flexibility.</h2>
+          <p>Both interfaces share the exact same <code>core/</code> engine, hot-reloaded <code>config/</code> rules, and <code>data/apps_db.json</code> database.</p>
+        </div>
+
+        <div class="editions-grid">
+          <article class="edition-card edition-featured">
+            <div class="card-accent-bar cyan-bar"></div>
+            <div class="edition-head">
+              <span class="edition-badge badge-cyan">RECOMMENDED</span>
+              <span class="mono edition-file">start_desktop.bat</span>
+            </div>
+            <h3>Native Desktop Edition</h3>
+            <p class="edition-sub">Built with <strong>Dear ImGui</strong> (<code>imgui-bundle</code> + <code>imgui-kit</code>) — launches straight into a GPU-accelerated Windows 11 window with no local HTTP server.</p>
+            <ul class="check-list">
+              <li>Native Win11 borderless frame with Aero Snap, rounded corners &amp; multi-size <code>.ico</code> taskbar icon</li>
+              <li>Icon-only topbar with live Favorites pill (<code>★ N</code>) &amp; total disk usage badge</li>
+              <li>Single-row unified search, category dropdown, updates filter, sort &amp; Grid/List toggle</li>
+              <li>13 built-in themes + live CJK/monospace font hot-reload (<code>Aa</code>)</li>
+              <li>Resizable right-hand Detail Inspector &amp; instant <code>Ctrl+K</code> Quick Launcher</li>
+            </ul>
+          </article>
+
+          <article class="edition-card">
+            <div class="card-accent-bar purple-bar"></div>
+            <div class="edition-head">
+              <span class="edition-badge badge-purple">BROWSER UI</span>
+              <span class="mono edition-file">start_web.bat</span>
+            </div>
+            <h3>Local Web Edition</h3>
+            <p class="edition-sub">Powered by <strong>FastAPI</strong> + vanilla glassmorphic HTML/CSS/JS inside <code>web/</code> — ideal when you prefer working in a browser tab or customizing CSS live.</p>
+            <ul class="check-list">
+              <li>Automatic port detection, single-instance check &amp; auto-open on <code>127.0.0.1:18765</code></li>
+              <li>Full-stack hot reload via <code>watchfiles</code> + instant live CSS hot-swap</li>
+              <li>Three glassmorphic themes (Cyber Obsidian / Aurora Blue / Clear Glass)</li>
+              <li>Full API parity: auto-updates, Defender scans, AI assistant, JSON merge &amp; <code>Ctrl+K</code></li>
+              <li>Cleanly isolated inside <code>web/</code> with shared icons &amp; screenshot cache</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Bento Grid (styled like PortableHub's colored-top-bar cards) -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">CAPABILITIES</span>
+          <h2>Engineered for Serious Portable App Collections</h2>
+          <p>Everything you need to keep dozens of green Windows tools organized, audited, and up to date.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="feature-card">
+            <div class="card-accent-bar cyan-bar"></div>
+            <div class="feature-icon cyan-tint">⚡</div>
+            <h3>Safe One-Click Auto-Update</h3>
+            <p>
+              Declarative recipes in <code>config/auto_update.json</code> support <code>zip_replace</code>,
+              <code>zip_overlay</code>, <code>single_exe_replace</code>, <code>dir_index</code>, fast multi-threaded 7-Zip
+              for giant <code>.7z</code> archives, and silent NSIS <code>.exe</code> unpacking without ever running installers.
+              Process lock checks, Zip-Slip protection, <code>preserve</code> whitelists, and automatic rollback protect your setup.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-accent-bar emerald-bar"></div>
+            <div class="feature-icon emerald-tint">🛡</div>
+            <h3>Zero-Quota Local Security Audit</h3>
+            <p>
+              Scan any executable offline using built-in <strong>Windows Defender (<code>MpCmdRun.exe</code>)</strong>,
+              verify <strong>Authenticode</strong> digital certificates, compute streaming SHA-256 hashes, jump directly
+              to the official VirusTotal report page without API limits, and record verified results in one click.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-accent-bar pink-bar"></div>
+            <div class="feature-icon pink-tint">⌕</div>
+            <h3>Flow Launcher Palette (<code>Ctrl+K</code>)</h3>
+            <p>
+              Press <code>Ctrl+K</code> anywhere to fuzzy-search or acronym-search (e.g. <code>dc</code>, <code>vsc</code>, <code>fc</code>)
+              across English, Chinese, and Japanese names and descriptions. Hit <code>Enter</code> to launch the #1 match,
+              <code>Alt+2..8</code> for instant slots, or <code>Tab</code> to open the extensible Action Menu.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-accent-bar purple-bar"></div>
+            <div class="feature-icon purple-tint">✦</div>
+            <h3>Cross-PC Merge &amp; Trilingual AI Helper</h3>
+            <p>
+              Exported an <code>apps_db.json</code> or <code>catalog.json</code> from another workstation? Preview diffs
+              and merge entries selectively, then generate batch trilingual (<code>zh</code> / <code>en</code> / <code>ja</code>)
+              translation prompts for any web LLM — zero API keys needed.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-accent-bar gold-bar"></div>
+            <div class="feature-icon gold-tint">📂</div>
+            <h3>Double Commander &amp; Smart Discovery</h3>
+            <p>
+              Detects local versions via PE metadata, CLI flags, and path patterns while bypassing Chocolatey/Scoop shims.
+              Splits <code>bin/</code> multi-tool suites cleanly, opens folders straight into Double Commander new tabs (<code>-C -T</code>),
+              and syncs clean Unicode <code>.lnk</code> shortcuts via <code>IShellLinkW</code>.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-accent-bar teal-bar"></div>
+            <div class="feature-icon teal-tint">🖼</div>
+            <h3>Screenshot Gallery &amp; Rate-Limit-Free Checks</h3>
+            <p>
+              Fetches real UI screenshots from GitHub READMEs (locally cached as lightweight WebP) or accepts custom uploads.
+              Concurrent update checks automatically fall back from GitHub API to zero-rate-limit <code>302 Redirect</code>
+              and Atom feeds, plus Gitea &amp; official website regex rules.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Auto-Update Recipes Matrix -->
+    <section id="recipes" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">27 BUILT-IN RECIPES</span>
+          <h2>Verified Auto-Update Library</h2>
+          <p>Every recipe is declarative JSON in <code>config/auto_update.json</code> — easy to inspect, customize, or extend.</p>
+        </div>
+
+        <div class="recipe-filters" role="group" aria-label="Filter recipes by install mode">
+          <button class="filter-chip active" data-mode="all">All (27)</button>
+          <button class="filter-chip" data-mode="zip_replace">zip_replace</button>
+          <button class="filter-chip" data-mode="zip_overlay">zip_overlay</button>
+          <button class="filter-chip" data-mode="single_exe_replace">single_exe</button>
+          <button class="filter-chip" data-mode="zip_extract_files">selective / NSIS 7z</button>
+        </div>
+
+        <div id="recipes-grid" class="recipes-grid"></div>
+      </div>
+    </section>
+
+    <!-- Quick Start & Architecture -->
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">GET STARTED IN 60 SECONDS</span>
+          <h2>Drop In, Install, Launch.</h2>
+          <p>Place PortableHub inside your portable apps folder and it automatically manages every sibling tool.</p>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span class="mono">PowerShell · Setup &amp; Launch</span>
+              <button class="btn-copy" data-copy-target="code-install" type="button">Copy</button>
+            </div>
+            <pre id="code-install"><code><span class="c-muted"># 1. Clone inside your portable apps root folder</span>
+cd C:\portable_apps
+git clone https://github.com/ruoyu0088/PortableHub.git
+cd PortableHub
+
+<span class="c-muted"># 2. Install Python dependencies (Python 3.10+)</span>
+pip install -r requirements.txt
+
+<span class="c-muted"># 3. Launch Native Desktop Edition (recommended)</span>
+.\start_desktop.bat
+<span class="c-muted"># Or launch Local Web Edition (http://127.0.0.1:18765)</span>
+.\start_web.bat</code></pre>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span class="mono">Clean Modular Layout</span>
+              <span class="mono c-cyan">PortableHub/</span>
+            </div>
+            <pre><code>PortableHub/
+├── <span class="c-cyan">start_desktop.bat</span>   <span class="c-muted"># Native Dear ImGui app launcher</span>
+├── <span class="c-cyan">start_web.bat</span>       <span class="c-muted"># FastAPI local web launcher</span>
+├── <span class="c-purple">core/</span>               <span class="c-muted"># Shared scanner, updater, installer, VT, merger</span>
+├── <span class="c-emerald">desktop_ui/</span>         <span class="c-muted"># ImGui shell, inspector, Ctrl+K launcher</span>
+├── <span class="c-pink">web/</span>                <span class="c-muted"># FastAPI server &amp; glassmorphic web assets</span>
+├── <span class="c-gold">config/</span>             <span class="c-muted"># Hot-reloaded JSON catalogs &amp; recipes</span>
+├── static/             <span class="c-muted"># Shared extracted icons &amp; WebP screenshots</span>
+└── docs/               <span class="c-muted"># This GitHub Pages site</span></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/portablehub_icon.png" alt="PortableHub" width="22" height="22" />
+        <span class="mono">PORTABLE // HUB</span>
+        <span class="footer-sep">·</span>
+        <span>Open-source Windows Portable App Manager</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/ruoyu0088/PortableHub" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        <a href="https://github.com/ruoyu0088/PortableHub/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="#top">Back to Top ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Fullscreen Screenshot Lightbox -->
+  <div id="lightbox" class="modal-backdrop" hidden>
+    <div class="lightbox-inner">
+      <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close fullscreen preview">×</button>
+      <img id="lightbox-img" src="" alt="Fullscreen preview" />
+      <div id="lightbox-caption" class="mono"></div>
+    </div>
+  </div>
+
+  <!-- Interactive Mini Flow Launcher Demo Modal (Ctrl+K) -->
+  <div id="launcher-modal" class="modal-backdrop" hidden>
+    <div class="launcher-box" role="dialog" aria-modal="true" aria-labelledby="launcher-input">
+      <div class="launcher-top">
+        <span class="launcher-bolt">⚡</span>
+        <input id="launcher-input" type="text" autocomplete="off" spellcheck="false" placeholder="Try typing 'dc', 'blender', 'freecad', 'vsc', or 'krita'... (Enter to preview, Tab for actions)" />
+        <button id="launcher-close" class="launcher-x" type="button" aria-label="Close launcher">×</button>
+      </div>
+      <div id="launcher-results" class="launcher-results"></div>
+      <div id="launcher-toast" class="launcher-toast" hidden></div>
+      <div class="launcher-footer mono">
+        <span>[Enter] Launch #1</span>
+        <span>[↑↓] Select</span>
+        <span>[Tab] Action Menu</span>
+        <span>[Esc] Close</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
