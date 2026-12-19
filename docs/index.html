@@ -149,7 +149,7 @@
               <span class="mono edition-file">start_desktop.bat</span>
             </div>
             <h3>Native Desktop Edition</h3>
-            <p class="edition-sub">Built with <strong>Dear ImGui</strong> (<code>imgui-bundle</code> + <code>imgui-kit</code>) — launches straight into a GPU-accelerated Windows 11 window with no local HTTP server.</p>
+            <p class="edition-sub">Built with <strong>Dear ImGui</strong> (<code>imgui-bundle</code> + <a class="inline-link" href="https://pypi.org/project/imgui-kit/" target="_blank" rel="noopener noreferrer"><code>imgui-kit</code></a> on PyPI) — launches straight into a GPU-accelerated Windows 11 window with no local HTTP server.</p>
             <ul class="check-list">
               <li>Native Win11 borderless frame with Aero Snap, rounded corners &amp; multi-size <code>.ico</code> taskbar icon</li>
               <li>Icon-only topbar with live Favorites pill (<code>★ N</code>) &amp; total disk usage badge</li>
@@ -300,7 +300,7 @@ cd C:\portable_apps
 git clone https://github.com/ruoyu0088/PortableHub.git
 cd PortableHub
 
-<span class="c-muted"># 2. Install Python dependencies (Python 3.10+)</span>
+<span class="c-muted"># 2. Install dependencies from PyPI (includes imgui-kit &amp; imgui-bundle)</span>
 pip install -r requirements.txt
 
 <span class="c-muted"># 3. Launch Native Desktop Edition (recommended)</span>

@@ -51,7 +51,7 @@
 
 It ships with **two full-featured frontends** sharing the exact same Python core engine (`core/`), config (`config/`), and local database (`data/`):
 
-1. **Native Desktop Edition (`desktop_ui/`, powered by `imgui-bundle` + `imgui-kit`)** — instant native Windows 11 app with zero web server overhead.
+1. **Native Desktop Edition (`desktop_ui/`, powered by `imgui-bundle` + [`imgui-kit`](https://pypi.org/project/imgui-kit/))** — instant native Windows 11 app with zero web server overhead.
 2. **Local Web Edition (`web/`, powered by FastAPI)** — glassmorphic browser UI with full-stack hot reload.
 
 ### Native Desktop Edition Highlights (`desktop_ui/`)
@@ -97,7 +97,7 @@ PortableHub/
 
 ### Quick Start
 
-1. **Requirements**: Windows 10/11, Python 3.10+ (optional: [7-Zip](https://www.7-zip.org/) for fast `.7z` & NSIS `.exe` unpacking; `imgui-bundle` + `imgui-kit` for the Native Desktop Edition).
+1. **Requirements**: Windows 10/11, Python 3.10+ (optional: [7-Zip](https://www.7-zip.org/) for fast `.7z` & NSIS `.exe` unpacking). Both [`imgui-kit`](https://pypi.org/project/imgui-kit/) and `imgui-bundle` are installed directly from PyPI via `requirements.txt`.
 2. **Place `PortableHub` inside your portable apps root folder**, for example:
    ```text
    C:\portable_apps\
@@ -106,7 +106,7 @@ PortableHub/
    ├── doublecmd\
    └── bin\
    ```
-3. **Install dependencies**:
+3. **Install dependencies** (installs FastAPI, `imgui-bundle`, and [`imgui-kit`](https://pypi.org/project/imgui-kit/) directly from PyPI):
    ```powershell
    cd C:\portable_apps\PortableHub
    pip install -r requirements.txt
@@ -138,7 +138,7 @@ All rules and metadata are separated from Python source code and **hot-reload au
 
 项目同时提供 **原生本地桌面版（Dear ImGui）** 与 **本地 Web 版（FastAPI）** 两套界面，共用同一套 `core/` 核心引擎、`config/` 配置与 `data/` 本地数据库。
 
-### 本地桌面版特性（`desktop_ui/`，基于 `imgui-bundle` + `imgui-kit`）
+### 本地桌面版特性（`desktop_ui/`，基于 `imgui-bundle` + [`imgui-kit`](https://pypi.org/project/imgui-kit/)）
 
 - **零服务端开销，原生 Win11 无边框窗口**：双击 `start_desktop.bat` 秒开，支持完整的原生 Aero Snap 贴靠（`Win+方向键`、八向缩放）、Win11 圆角边框与多分辨率 `.ico` 任务栏图标（`AppUserModelID`）。
 - **高信息密度紧凑布局**：
@@ -166,7 +166,7 @@ All rules and metadata are separated from Python source code and **hot-reload au
 
 1. **环境要求**：Windows 10/11，Python 3.10+（推荐安装 [7-Zip](https://www.7-zip.org/) 用于大包 `.7z` 与 NSIS `.exe` 解包）。
 2. **放置目录**：将本项目克隆到便携软件总目录内（如 `C:\portable_apps\PortableHub`）。
-3. **安装依赖**：
+3. **安装依赖**（自动从 PyPI 安装全部依赖，包含 [`imgui-kit`](https://pypi.org/project/imgui-kit/) 与 `imgui-bundle`，无需单独克隆仓库）：
    ```powershell
    cd C:\portable_apps\PortableHub
    pip install -r requirements.txt
@@ -183,7 +183,7 @@ All rules and metadata are separated from Python source code and **hot-reload au
 
 **PortableHub** は Windows ポータブル（インストール不要）アプリケーションを一元管理できるローカルコマンドセンターです。ポータブルアプリをまとめたフォルダ内に配置するだけ（例：`C:\portable_apps\PortableHub`）で、親ディレクトリ内の全アプリを自動検出・管理します。
 
-共通のコアエンジン（`core/`）上で **ネイティブデスクトップ版（Dear ImGui / `imgui-bundle` + `imgui-kit`）** と **ローカル Web 版（FastAPI）** の2つの UI を提供します。
+共通のコアエンジン（`core/`）上で **ネイティブデスクトップ版（Dear ImGui / `imgui-bundle` + [`imgui-kit`](https://pypi.org/project/imgui-kit/)）** と **ローカル Web 版（FastAPI）** の2つの UI を提供します。
 
 ### ネイティブデスクトップ版の特長（`desktop_ui/`）
 
@@ -197,7 +197,7 @@ All rules and metadata are separated from Python source code and **hot-reload au
 
 1. **動作環境**：Windows 10/11、Python 3.10+（`.7z` / NSIS `.exe` の高速展開には [7-Zip](https://www.7-zip.org/) 推奨）。
 2. **配置**：ポータブルアプリのルートフォルダ内に `PortableHub` をクローンします。
-3. **依存パッケージ導入**：
+3. **依存パッケージ導入**（[`imgui-kit`](https://pypi.org/project/imgui-kit/) および `imgui-bundle` を含め PyPI から一括インストール）：
    ```powershell
    cd C:\portable_apps\PortableHub
    pip install -r requirements.txt

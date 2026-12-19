@@ -81,6 +81,15 @@ code {
   border-color: rgba(2, 132, 199, 0.2);
 }
 
+.inline-link {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+.inline-link:hover code {
+  border-color: var(--cyan);
+}
+
 /* Subtle cyber background grid & ambient glows */
 .bg-grid {
   position: fixed;

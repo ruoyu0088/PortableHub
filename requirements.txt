@@ -6,6 +6,6 @@ pillow>=10.0.0
 psutil>=6.0.0
 pydantic>=2.0.0
 pywin32>=306
-# Native Desktop Edition (python desktop.py / start_desktop.bat)
+# Native Desktop Edition (python desktop_ui/main.py / start_desktop.bat)
 imgui-bundle>=1.93.0
-imgui-kit @ git+https://github.com/ruoyu0088/imgui-kit.git
+imgui-kit>=0.7.1

@@ -20,7 +20,7 @@ if not defined PYTHON_EXE (
 )
 
 if not defined PYTHON_EXE (
-    echo [错误] 未找到可用的 Python 解释器！请安装 Python 3.10+ 并安装 imgui-bundle 与 imgui-kit。
+    echo [错误] 未找到可用的 Python 解释器！请安装 Python 3.10+ 并执行 pip install -r requirements.txt（将从 PyPI 安装 imgui-kit 与 imgui-bundle）。
     pause
     exit /b 1
 )
