@@ -27,13 +27,13 @@
   - Built-in safety guards: running-process lock checks, Zip-Slip path traversal protection, `MZ` PE header verification, local config/plugin preservation (`preserve` rules), and automatic backup/rollback on error.
 - **Zero-Quota Local Security Audit (`virustotal.py`)**
   - Scans executables offline via **Windows Defender (`MpCmdRun.exe`)**, inspects **Authenticode digital signatures**, computes SHA-256 hashes, and provides 1-click links to official VirusTotal reports (with optional VT API v3 support).
-- **Flow Launcher & Double Commander Integration (`shortcuts_mgr.py`, `server.py`)**
+- **Flow Launcher & Double Commander Integration (`shortcuts_mgr.py`, `web/server.py`)**
   - Generates and syncs clean Unicode `.lnk` shortcuts (`IShellLinkW`) into `<apps_root>\shortcuts\` for instant indexing by Flow Launcher, Everything, or the Start Menu.
   - Opens app directories directly in Double Commander (`-C -T` new tab) when available, falling back to Windows Explorer.
 - **Screenshots Gallery & No-API-Key AI Helper (`screenshots.py`, `ai_helper.py`)**
   - Fetches real project screenshots from GitHub READMEs (cached locally as WebP) or accepts local uploads with a fullscreen lightbox.
   - Copies structured app fingerprint prompts for any web LLM and parses replies back into rich app profiles.
-- **Modern Glassmorphic UI & Full-Stack Hot Reload (`static/`, `server.py`)**
+- **Modern Glassmorphic UI & Full-Stack Hot Reload (`web/static/`, `web/server.py`)**
   - Three built-in themes (Cyber Obsidian / Aurora Blue / Clear Glass), Card & pixel-aligned Compact List views, smart search, and favorites.
   - Auto-reloads Python backend (`watchfiles`), external JSON configs (mtime-cached), and frontend assets without manual restarts.
 
@@ -54,8 +54,8 @@
    pip install -r requirements.txt
    ```
 4. **Launch**:
-   - **Web Edition**: Double-click `start.bat` (or run `python server.py`) — opens `http://127.0.0.1:18765`.
    - **Native Desktop Edition (Dear ImGui / `imgui-bundle` + `imgui-kit`)**: Double-click `start_desktop.bat` (or run `python desktop.py`) — native borderless Win11 window with zero web server overhead, 13 themes, live font reloading, collapsible detail inspector, and Flow Launcher (`Ctrl+K`).
+   - **Web Edition**: Double-click `web\start.bat` (or run `python web/server.py`) — opens `http://127.0.0.1:18765`.
 
 ### Configuration
 
@@ -67,7 +67,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `config/app_config.json` | Categories, `ignored_dirs`, `multi_app_dirs` (e.g. `bin`), `bin_suites`, and `cli_only_folders`. |
 | `config/catalog.json` | Built-in app metadata, descriptions, tags, and update-check rules. |
 | `config/auto_update.json` | One-click auto-update recipes (`github_asset`, `regex_page`, `direct_url`, `preserve` paths, extraction modes). |
-| `start.bat` | Centralized `PORTABLEHUB_HOST`, `PORTABLEHUB_PORT` (default `18765`), and optional `PORTABLEHUB_PYTHON` override. |
+| `web/start.bat` | Centralized `PORTABLEHUB_HOST`, `PORTABLEHUB_PORT` (default `18765`), and optional `PORTABLEHUB_PYTHON` override. |
 
 - **Flow Launcher Style Quick Launcher (`Ctrl+K`) & Custom Actions (`config/launcher_actions.json`)**
   - Press `Ctrl+K` (or `Alt+K`) anywhere to fuzzy/acronym search across Chinese, English, and Japanese names/descriptions, press `Enter` to launch the #1 match, or `Tab` / `Shift+Enter` for the Action Menu (Double Commander, Explorer, Update Check, Auto-Update, Defender Scan, and user-defined custom actions).
@@ -99,15 +99,15 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
   - 全流程安全防护：运行中进程锁检测、Zip-Slip 路径穿越校验、`MZ` PE 文件头验证、本地配置与插件保护（`preserve` 规则）以及失败自动回滚。
 - **零配额本地安全查杀（`virustotal.py`）**
   - 默认零配额：调用本机 **Windows Defender（`MpCmdRun.exe`）** 离线查杀 + **Authenticode 数字签名**检测 + SHA-256 校验，并支持一键直达官方 VirusTotal 报告页（也兼容可选 VT API v3）。
-- **Double Commander 联动 & Flow Launcher 快捷方式同步（`shortcuts_mgr.py`、`server.py`）**
+- **Double Commander 联动 & Flow Launcher 快捷方式同步（`shortcuts_mgr.py`、`web/server.py`）**
   - 打开目录时优先调用 Double Commander 新标签页（`-C -T`），未安装时回退到系统资源管理器。
   - 使用纯 Unicode 的 `IShellLinkW` 接口（不受非中文系统区域设置影响）在 `<根目录>\shortcuts\` 生成/同步 `.lnk` 快捷方式，供 Flow Launcher / Everything 一键检索启动。
 - **截图画廊 & 免 API Key 的 AI 资料助手（`screenshots.py`、`ai_helper.py`）**
   - 自动拉取 GitHub README 真实截图并本地缓存为 WebP，支持本地拖拽/上传与全屏灯箱预览。
   - 一键复制软件指纹提示词发给任意网页版大模型，粘贴回复即可自动提取并入库完整介绍。
-- **玻璃拟态界面与全栈自动热重载（`static/`、`server.py`）**
+- **玻璃拟态界面与全栈自动热重载（`web/static/`、`web/server.py`）**
   - 内置赛博暗夜 / 极光深蓝 / 晴空玻璃三套主题，支持卡片视图与像素级对齐的紧凑列表视图、智能搜索与收藏筛选。
-  - 修改 `*.py`、`config/*.json`、`static/*` 均自动热重载，开发与调优无需手动重启。
+  - 修改 `*.py`、`config/*.json`、`web/static/*` 均自动热重载，开发与调优无需手动重启。
 
 ### 快速开始
 
@@ -125,9 +125,9 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    cd C:\portable_apps\PortableHub
    pip install -r requirements.txt
    ```
-4. **启动服务**：
-   - **Web 版**：双击运行 `start.bat`（或直接运行 `python server.py`），自动在浏览器打开 `http://127.0.0.1:18765`。
+4. **启动方式**：
    - **本地桌面版（`imgui-bundle` + `imgui-kit`）**：双击运行 `start_desktop.bat`（或 `python desktop.py`），无需启动网页服务，原生无边框 Win11 窗口、13 套主题（含赛博暗夜）、实时字体热重载、可折叠右侧详情面板与 `Ctrl+K` 快速启动器。
+   - **Web 版**：双击运行 `web\start.bat`（或直接运行 `python web/server.py`），自动在浏览器打开 `http://127.0.0.1:18765`。
 
 ### 配置说明
 
@@ -139,7 +139,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `config/app_config.json` | 分类列表、忽略目录（`ignored_dirs`）、多应用目录（`multi_app_dirs`）、套件聚合（`bin_suites`）与纯命令行目录（`cli_only_folders`）。 |
 | `config/catalog.json` | 内置软件知识库（中文简介、主页、更新源配置等）。 |
 | `config/auto_update.json` | 一键自动更新配方（下载正则、安装模式、更新时需保护的本地配置目录 `preserve`）。 |
-| `start.bat` | 统一配置监听地址与端口（`PORTABLEHUB_PORT`，默认 `18765`），自动探测 `.venv` / `pixi_env` / 系统 `PATH` 中的 Python（也支持通过环境变量 `PORTABLEHUB_PYTHON` 手动指定）。 |
+| `web/start.bat` | 统一配置监听地址与端口（`PORTABLEHUB_PORT`，默认 `18765`），自动探测 `.venv` / `pixi_env` / 系统 `PATH` 中的 Python（也支持通过环境变量 `PORTABLEHUB_PYTHON` 手动指定）。 |
 
 ### 后续计划
 - [x] 中 / 英 / 日三语界面、三语软件库与 AI 三语同步生成
@@ -177,6 +177,6 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    pip install -r requirements.txt
    ```
 4. **起動**：
-   - **Web 版**：`start.bat` をダブルクリック（または `python server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
    - **デスクトップ版（`imgui-bundle` + `imgui-kit`）**：`start_desktop.bat` をダブルクリック（または `python desktop.py`）でローカルサーバー不要のネイティブ Win11 アプリとして起動できます。
+   - **Web 版**：`web\start.bat` をダブルクリック（または `python web/server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
 

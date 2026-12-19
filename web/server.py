@@ -1,6 +1,6 @@
 """
-PortableHub - FastAPI 后端主服务
-运行方式: python server.py
+PortableHub - FastAPI Web 版后端主服务
+运行方式: python web/server.py（或双击 web/start.bat）
 """
 import asyncio
 from contextlib import asynccontextmanager
@@ -11,11 +11,18 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+WEB_DIR = Path(__file__).resolve().parent
+WEB_STATIC_DIR = WEB_DIR / "static"
+ROOT_DIR = WEB_DIR.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 import httpx
 import uvicorn
@@ -107,8 +114,12 @@ async def no_cache_source_assets(request: Request, call_next):
         response.headers["Pragma"] = "no-cache"
     return response
 
-# Mount static assets
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# Mount shared media caches (icons/screenshots) before Web UI static assets
+(STATIC_DIR / "icons").mkdir(parents=True, exist_ok=True)
+(STATIC_DIR / "screenshots").mkdir(parents=True, exist_ok=True)
+app.mount("/static/icons", StaticFiles(directory=str(STATIC_DIR / "icons")), name="static_icons")
+app.mount("/static/screenshots", StaticFiles(directory=str(STATIC_DIR / "screenshots")), name="static_screenshots")
+app.mount("/static", StaticFiles(directory=str(WEB_STATIC_DIR)), name="static")
 
 # In-memory background task tracker for live UI progress bars
 TASK_STATE: Dict[str, Any] = {
@@ -282,10 +293,10 @@ def _asset_mtime(path: Path) -> str:
 
 @app.get("/")
 async def index():
-    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    css_v = _asset_mtime(STATIC_DIR / "styles.css")
-    i18n_v = _asset_mtime(STATIC_DIR / "i18n.js")
-    js_v = _asset_mtime(STATIC_DIR / "app.js")
+    html = (WEB_STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    css_v = _asset_mtime(WEB_STATIC_DIR / "styles.css")
+    i18n_v = _asset_mtime(WEB_STATIC_DIR / "i18n.js")
+    js_v = _asset_mtime(WEB_STATIC_DIR / "app.js")
     html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_v}"')
     html = html.replace('src="/static/i18n.js"', f'src="/static/i18n.js?v={i18n_v}"')
     html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_v}"')
@@ -300,9 +311,9 @@ async def dev_version():
     """Lightweight mtime signature for live CSS hot-swap and frontend/backend reload detection."""
     return {
         "boot_id": SERVER_BOOT_ID,
-        "html": _asset_mtime(STATIC_DIR / "index.html"),
-        "css": _asset_mtime(STATIC_DIR / "styles.css"),
-        "js": f"{_asset_mtime(STATIC_DIR / 'i18n.js')}:{_asset_mtime(STATIC_DIR / 'app.js')}",
+        "html": _asset_mtime(WEB_STATIC_DIR / "index.html"),
+        "css": _asset_mtime(WEB_STATIC_DIR / "styles.css"),
+        "js": f"{_asset_mtime(WEB_STATIC_DIR / 'i18n.js')}:{_asset_mtime(WEB_STATIC_DIR / 'app.js')}",
         "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}:{_asset_mtime(LAUNCHER_ACTIONS_PATH)}",
     }
 
@@ -1403,7 +1414,7 @@ def _run_with_hot_reload() -> None:
     import sys
     from watchfiles import watch
 
-    ignored_parts = {"data", "static", "__pycache__", ".git"}
+    ignored_parts = {"data", "static", "desktop_ui", "__pycache__", ".git"}
 
     def _py_filter(_change, path_str: str) -> bool:
         p = Path(path_str)
@@ -1437,7 +1448,7 @@ def _run_with_hot_reload() -> None:
     print("  PortableHub 便携应用管理中心已启动")
     print(f"  访问地址: http://{HOST}:{PORT}")
     print(f"  管理目录: {APPS_ROOT}")
-    print("  自动热加载: 已开启 (*.py / static/* / config/*.json)")
+    print("  自动热加载: 已开启 (*.py / web/static/* / config/*.json)")
     print("====================================================", flush=True)
 
     worker = _spawn()
