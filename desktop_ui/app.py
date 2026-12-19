@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 import webbrowser
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from imgui_bundle import ImVec2, imgui
 from imgui_kit import (
@@ -115,28 +116,173 @@ DESKTOP_THEME_CONFIG = ThemeConfig(
 )
 
 _ICON_PNG = STATIC_DIR / "portablehub_icon.png"
+_ICON_ICO = STATIC_DIR / "portablehub_icon.ico"
 
 
-def _ensure_app_icon_png() -> str:
-    """Generate a crisp hexagonal Cyber PortableHub PNG icon if not already on disk."""
-    if _ICON_PNG.is_file():
-        return str(_ICON_PNG)
+def _ensure_app_icons() -> Tuple[str, str]:
+    """Generate crisp 256x256 PNG + multi-size Windows ICO for both topbar and taskbar."""
+    need_png = not _ICON_PNG.is_file()
+    need_ico = not _ICON_ICO.is_file()
+    if not need_png and not need_ico:
+        return str(_ICON_PNG), str(_ICON_ICO)
     try:
         from PIL import Image, ImageDraw
 
-        sz = 128
-        img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-        dr = ImageDraw.Draw(img)
-        dr.rounded_rectangle((6, 6, sz - 6, sz - 6), radius=28, fill=(11, 18, 34, 255), outline=(0, 240, 255, 255), width=6)
-        hex_pts = [(64, 24), (98, 44), (98, 84), (64, 104), (30, 84), (30, 44)]
-        dr.polygon(hex_pts, fill=(0, 240, 255, 48), outline=(168, 85, 247, 255))
-        dr.line(hex_pts + [hex_pts[0]], fill=(0, 240, 255, 255), width=5)
-        dr.ellipse((50, 50, 78, 78), fill=(0, 240, 255, 255))
-        _ICON_PNG.parent.mkdir(parents=True, exist_ok=True)
-        img.save(_ICON_PNG, "PNG")
-        return str(_ICON_PNG)
+        if need_png:
+            # Render at 4x supersampling (1024 -> 256) for razor-sharp taskbar & HiDPI edges
+            hi = 1024
+            img_hi = Image.new("RGBA", (hi, hi), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(img_hi)
+            dr.rounded_rectangle(
+                (44, 44, hi - 44, hi - 44),
+                radius=220,
+                fill=(11, 18, 34, 255),
+                outline=(0, 240, 255, 255),
+                width=46,
+            )
+            hex_outer = [
+                (512, 174),
+                (805, 343),
+                (805, 681),
+                (512, 850),
+                (219, 681),
+                (219, 343),
+            ]
+            hex_inner = [
+                (512, 224),
+                (761, 368),
+                (761, 656),
+                (512, 800),
+                (263, 656),
+                (263, 368),
+            ]
+            dr.polygon(hex_outer, fill=(0, 240, 255, 255))
+            dr.polygon(hex_inner, fill=(14, 52, 76, 255))
+            dr.ellipse((392, 392, 632, 632), fill=(0, 240, 255, 255))
+            img = img_hi.resize((256, 256), Image.Resampling.LANCZOS)
+            _ICON_PNG.parent.mkdir(parents=True, exist_ok=True)
+            img.save(_ICON_PNG, "PNG")
+        else:
+            img = Image.open(_ICON_PNG).convert("RGBA")
+
+        if need_ico:
+            _ICON_ICO.parent.mkdir(parents=True, exist_ok=True)
+            img.save(
+                _ICON_ICO,
+                format="ICO",
+                sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+            )
+        return (
+            str(_ICON_PNG) if _ICON_PNG.is_file() else "",
+            str(_ICON_ICO) if _ICON_ICO.is_file() else "",
+        )
     except Exception:
-        return ""
+        return (
+            str(_ICON_PNG) if _ICON_PNG.is_file() else "",
+            str(_ICON_ICO) if _ICON_ICO.is_file() else "",
+        )
+
+
+def _find_own_pid_hwnd() -> int:
+    """Find our own process's top-level GLFW/app HWND (never hijacked by Explorer/browser windows)."""
+    if sys.platform != "win32":
+        return 0
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        my_pid = os.getpid()
+        best: List[Tuple[int, int]] = []  # (priority, hwnd)
+        enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        cls_buf = ctypes.create_unicode_buffer(64)
+
+        def _cb(h, _lp):
+            pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value != my_pid:
+                return True
+            if user32.GetWindow(h, 4):  # GW_OWNER != 0 -> owned popup, skip
+                return True
+            user32.GetClassNameW(h, cls_buf, 64)
+            cls = cls_buf.value
+            vis = bool(user32.IsWindowVisible(h))
+            prio = (10 if cls.startswith("GLFW") else 0) + (5 if vis else 0)
+            best.append((prio, int(h)))
+            return True
+
+        user32.EnumWindows(enum_proc_t(_cb), 0)
+        if best:
+            best.sort(key=lambda x: x[0], reverse=True)
+            return best[0][1]
+    except Exception:
+        pass
+    return 0
+
+
+def _set_win32_window_app_properties(hwnd: int, app_id: str, ico_path: str, display_name: str) -> None:
+    """Set Win11 IPropertyStore AppUserModelID & RelaunchIconResource so Taskbar always shows our ICO."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        from ctypes import wintypes
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class _PROPERTYKEY(ctypes.Structure):
+            _fields_ = [("fmtid", _GUID), ("pid", wintypes.DWORD)]
+
+        class _PROPVARIANT_WSTR(ctypes.Structure):
+            _fields_ = [
+                ("vt", wintypes.WORD),
+                ("wReserved1", wintypes.WORD),
+                ("wReserved2", wintypes.WORD),
+                ("wReserved3", wintypes.WORD),
+                ("pwszVal", ctypes.c_wchar_p),
+                ("_pad", ctypes.c_uint64),
+            ]
+
+        iid_ps = _GUID(0x886D8EEB, 0x8CF2, 0x4446, (ctypes.c_ubyte * 8)(0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99))
+        fmtid_aum = _GUID(0x9F4C2855, 0x9F79, 0x4B39, (ctypes.c_ubyte * 8)(0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3))
+
+        shell32 = ctypes.windll.shell32
+        shell32.SHGetPropertyStoreForWindow.argtypes = [wintypes.HWND, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)]
+        shell32.SHGetPropertyStoreForWindow.restype = ctypes.c_long
+
+        pstore = ctypes.c_void_p()
+        hr = shell32.SHGetPropertyStoreForWindow(wintypes.HWND(hwnd), ctypes.byref(iid_ps), ctypes.byref(pstore))
+        if hr != 0 or not pstore.value:
+            return
+
+        # Read COM vtable pointers (Release=2, SetValue=6, Commit=7)
+        vtable = ctypes.cast(ctypes.cast(pstore, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+        fn_release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtable[2])
+        fn_set_value = ctypes.WINFUNCTYPE(
+            ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT_WSTR)
+        )(vtable[6])
+        fn_commit = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(vtable[7])
+
+        try:
+            props: List[Tuple[int, str]] = [(5, app_id)]  # PKEY_AppUserModel_ID
+            if ico_path and os.path.isfile(ico_path):
+                props.append((3, f"{os.path.abspath(ico_path)},0"))  # PKEY_AppUserModel_RelaunchIconResource
+            if display_name:
+                props.append((4, display_name))  # PKEY_AppUserModel_RelaunchDisplayNameResource
+            for pid_num, val in props:
+                pk = _PROPERTYKEY(fmtid_aum, pid_num)
+                buf = ctypes.create_unicode_buffer(val)
+                pv = _PROPVARIANT_WSTR(31, 0, 0, 0, ctypes.cast(buf, ctypes.c_wchar_p), 0)  # VT_LPWSTR = 31
+                fn_set_value(pstore, ctypes.byref(pk), ctypes.byref(pv))
+            fn_commit(pstore)
+        finally:
+            fn_release(pstore)
+    except Exception:
+        pass
 
 
 class PortableHubDesktopApp(DesktopApp):
@@ -151,7 +297,9 @@ class PortableHubDesktopApp(DesktopApp):
         if self._lang not in SUPPORTED_LANGS:
             self._lang = "zh"
 
-        icon_str = _ensure_app_icon_png()
+        icon_str, ico_str = _ensure_app_icons()
+        self._taskbar_icon_applied: bool = False
+        self._startup_frames: int = 0
         super().__init__(
             app_id="PortableHub.Desktop",
             title="PORTABLE // HUB",
@@ -159,6 +307,7 @@ class PortableHubDesktopApp(DesktopApp):
             size=(1400, 860),
             min_size=(940, 600),
             icon_path=icon_str,
+            ico_path=ico_str,
             default_theme=initial_theme or "cyber_obsidian",
             theme_config=DESKTOP_THEME_CONFIG,
             settings_path=str(BASE_DIR / "data" / "desktop_settings.json"),
@@ -433,10 +582,81 @@ class PortableHubDesktopApp(DesktopApp):
     def is_busy(self) -> bool:
         return self.backend.task_active or self.launcher.is_open
 
+    def _apply_own_pid_taskbar_icon(self) -> None:
+        """Apply multi-size .ico + Win11 taskbar properties strictly to our own process HWND."""
+        if self._hidden or sys.platform != "win32":
+            return
+        own_hwnd = _find_own_pid_hwnd()
+        if not own_hwnd:
+            return
+        # Ensure DesktopApp tracks our real PID HWND (not a same-titled Explorer/browser window)
+        if self._hwnd != own_hwnd:
+            self._hwnd = own_hwnd
+        if not self._native_frameless.active:
+            self._native_frameless.install(own_hwnd, is_dark=self.theme.is_dark)
+
+        ico = self.ico_path
+        if not ico or not os.path.isfile(ico):
+            return
+        try:
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE,
+                wintypes.LPCWSTR,
+                wintypes.UINT,
+                ctypes.c_int,
+                ctypes.c_int,
+                wintypes.UINT,
+            ]
+            user32.LoadImageW.restype = wintypes.HANDLE
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+
+            sm_x = int(user32.GetSystemMetrics(49) or 16)  # SM_CXSMICON
+            sm_y = int(user32.GetSystemMetrics(50) or 16)  # SM_CYSMICON
+            bg_x = int(user32.GetSystemMetrics(11) or 48)  # SM_CXICON
+            bg_y = int(user32.GetSystemMetrics(12) or 48)  # SM_CYICON
+            h_small = int(user32.LoadImageW(None, ico, 1, sm_x, sm_y, 0x0010) or 0)  # IMAGE_ICON=1, LR_LOADFROMFILE=0x10
+            h_big = int(user32.LoadImageW(None, ico, 1, bg_x, bg_y, 0x0010) or 0)
+
+            hwnd_w = wintypes.HWND(own_hwnd)
+            if h_small:
+                user32.SendMessageW(hwnd_w, 0x0080, 0, h_small)  # WM_SETICON, ICON_SMALL
+                user32.SendMessageW(hwnd_w, 0x0080, 2, h_small)  # WM_SETICON, ICON_SMALL2
+                if h_small not in self._icon_handles:
+                    self._icon_handles.append(h_small)
+            if h_big:
+                user32.SendMessageW(hwnd_w, 0x0080, 1, h_big)  # WM_SETICON, ICON_BIG
+                if h_big not in self._icon_handles:
+                    self._icon_handles.append(h_big)
+
+            set_cls = getattr(user32, "SetClassLongPtrW", None) or getattr(user32, "SetClassLongW", None)
+            if set_cls is not None:
+                set_cls.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+                set_cls.restype = ctypes.c_ssize_t
+                if h_big:
+                    set_cls(hwnd_w, -14, h_big)  # GCLP_HICON
+                if h_small:
+                    set_cls(hwnd_w, -34, h_small)  # GCLP_HICONSM
+
+            _set_win32_window_app_properties(own_hwnd, self.app_id, ico, self.window_title)
+            self._taskbar_icon_applied = True
+        except Exception:
+            pass
+
     def on_post_init(self) -> None:
+        self._apply_own_pid_taskbar_icon()
         # Incremental refresh on startup (skip heavy work if DB already populated)
         if not self.backend.apps:
             self.backend.scan_async(only_new=False)
+
+    def on_pre_new_frame(self) -> None:
+        if not self._hidden and self._startup_frames < 4:
+            self._startup_frames += 1
+            if self._startup_frames in (2, 3):
+                self._apply_own_pid_taskbar_icon()
 
     def on_settings_save(self) -> None:
         self.settings.set("view_mode", self.view_mode)
