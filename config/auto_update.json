@@ -590,6 +590,55 @@
         "en": "Downloads the latest 64-bit portable FreeCAD_*-Windows-x86_64*.7z from GitHub Releases (fast multi-threaded 7-Zip extraction) and cleanly replaces built-in bin/data/lib/Mod/share files to prevent cross-version DLL conflicts. User preferences, macros, and addons in %APPDATA%\\FreeCAD remain untouched, and local user_data/portable*/scripts are preserved.",
         "ja": "GitHub Releases から最新の 64bit ポータブル版 FreeCAD_*-Windows-x86_64*.7z をダウンロード（7-Zip マルチスレッド高速展開）し、バージョン間の DLL 競合を防ぐため bin/data/lib/Mod/share をクリーン置換します。%APPDATA%\\FreeCAD の設定・マクロ・アドオンは維持され、ローカルの user_data や起動スクリプトも自動保護されます。"
       }
+    },
+    "autohotkey2": {
+      "match_tokens": [
+        "exe:autohotkey",
+        "pe:autohotkey",
+        "dir:autohotkey2"
+      ],
+      "source_type": "github_asset",
+      "github_repo": "AutoHotkey/AutoHotkey",
+      "asset_regex": "^AutoHotkey_2\\.[\\d.]+\\.zip$",
+      "install_mode": "zip_overlay",
+      "strip_top_dir": "auto",
+      "preserve": [
+        "Lib",
+        "scripts",
+        "*.ini",
+        "*.json"
+      ],
+      "notes": "从 GitHub Releases 下载最新 AutoHotkey v2 便携包 AutoHotkey_2.*.zip，采用增量覆盖模式 (zip_overlay) 更新 AutoHotkey64.exe / AutoHotkey32.exe / UX/ 与帮助文档，完整保留目录内自定义的 .ahk 脚本（如 game.ahk）、Lib 库与本地配置文件。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 AutoHotkey v2 便携包 AutoHotkey_2.*.zip，采用增量覆盖模式 (zip_overlay) 更新 AutoHotkey64.exe / AutoHotkey32.exe / UX/ 与帮助文档，完整保留目录内自定义的 .ahk 脚本（如 game.ahk）、Lib 库与本地配置文件。",
+        "en": "Downloads the latest AutoHotkey v2 portable AutoHotkey_2.*.zip from GitHub Releases using zip_overlay mode to update AutoHotkey64/32.exe, UX/, and docs while keeping all user .ahk scripts, Lib/, and local configs intact.",
+        "ja": "GitHub Releases から最新の AutoHotkey v2 ポータブル版 AutoHotkey_2.*.zip を取得し、zip_overlay モードで本体・UX/・ドキュメントを更新。フォルダ内の独自 .ahk スクリプトや Lib/、設定ファイルはすべて保持されます。"
+      }
+    },
+    "blender": {
+      "match_tokens": [
+        "exe:blender",
+        "pe:blender",
+        "dir:blender"
+      ],
+      "source_type": "dir_index",
+      "index_url": "https://download.blender.org/release/",
+      "subdir_regex": "href=[\"'](Blender(\\d+\\.\\d+)/)[\"']",
+      "file_regex": "href=[\"'](blender-(\\d+\\.\\d+(?:\\.\\d+)?)-windows-x64\\.zip)[\"']",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": [
+        "portable",
+        "config",
+        "user*",
+        "*.ini"
+      ],
+      "notes": "直连 Blender 官方发布目录 (download.blender.org/release/) 自动定位最新版本子目录并下载 64 位便携包 blender-*-windows-x64.zip，干净替换旧版程序与内置 Python/版本目录（自动保留 portable/ 便携配置目录；默认位于 %APPDATA%\\Blender Foundation\\Blender 的插件与配置不受影响）。",
+      "notes_i18n": {
+        "zh": "直连 Blender 官方发布目录 (download.blender.org/release/) 自动定位最新版本子目录并下载 64 位便携包 blender-*-windows-x64.zip，干净替换旧版程序与内置 Python/版本目录（自动保留 portable/ 便携配置目录；默认位于 %APPDATA%\\Blender Foundation\\Blender 的插件与配置不受影响）。",
+        "en": "Resolves the newest release folder on download.blender.org/release/ and downloads the latest 64-bit portable blender-*-windows-x64.zip, cleanly replacing old binaries and versioned runtime folders while preserving any local portable/ folder (settings and addons in %APPDATA%\\Blender Foundation\\Blender remain untouched).",
+        "ja": "Blender 公式リリースディレクトリ (download.blender.org/release/) から最新の 64bit ポータブル版 blender-*-windows-x64.zip を自動取得し、本体とバージョンフォルダをクリーン置換します。ローカルの portable/ や %APPDATA%\\Blender Foundation\\Blender の設定・アドオンはそのまま保持されます。"
+      }
     }
   }
 }

@@ -18,7 +18,7 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
 import psutil
@@ -233,6 +233,60 @@ async def resolve_download_info(
             "expected_sha256": "",
             "expected_size": 0,
         }
+
+    if stype == "dir_index":
+        index_url = recipe["index_url"]
+        r = await client.get(index_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        if r.status_code != 200:
+            raise RuntimeError(f"官方发布目录返回 HTTP {r.status_code}")
+
+        subdir_regex = recipe.get("subdir_regex", "")
+        candidate_dirs: List[str] = []
+        if subdir_regex:
+            sub_pat = re.compile(subdir_regex, re.I)
+            sub_matches: List[Tuple[str, str]] = []
+            seen_sub = set()
+            for m in sub_pat.finditer(r.text):
+                href = m.group(1) if m.groups() else m.group(0)
+                ver_s = m.group(2) if len(m.groups()) >= 2 else href
+                if href not in seen_sub:
+                    seen_sub.add(href)
+                    sub_matches.append((href, ver_s))
+            if not sub_matches:
+                raise RuntimeError(f"在发布目录中未匹配到版本子目录正则 `{subdir_regex}`")
+            sub_matches.sort(key=lambda x: parse_version_tuple(x[1]), reverse=True)
+            candidate_dirs = [urljoin(index_url, href) for href, _ in sub_matches[:4]]
+        else:
+            candidate_dirs = [index_url]
+
+        file_pat = re.compile(recipe["file_regex"], re.I)
+        for dir_url in candidate_dirs:
+            rd = r if dir_url == index_url else await client.get(dir_url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+            if rd.status_code != 200:
+                continue
+            f_matches: List[Tuple[str, str]] = []
+            seen_f = set()
+            for m in file_pat.finditer(rd.text):
+                href = m.group(1) if m.groups() else m.group(0)
+                ver_s = m.group(2) if len(m.groups()) >= 2 else ""
+                if not ver_s:
+                    vm = re.search(recipe.get("version_regex", r"(\d+\.\d+(?:\.\d+)*)"), href)
+                    ver_s = vm.group(1) if vm else ""
+                if href not in seen_f:
+                    seen_f.add(href)
+                    f_matches.append((href, ver_s))
+            if f_matches:
+                best_href, best_ver = max(f_matches, key=lambda x: parse_version_tuple(x[1]))
+                full_url = urljoin(dir_url, best_href)
+                fname = unquote(Path(urlparse(full_url).path).name) or "update.zip"
+                return {
+                    "download_url": full_url,
+                    "filename": fname,
+                    "version": best_ver,
+                    "expected_sha256": "",
+                    "expected_size": 0,
+                }
+        raise RuntimeError(f"在官方发布目录中未找到匹配 `{recipe['file_regex']}` 的安装包")
 
     if stype == "direct_url":
         url = recipe["download_url"]
