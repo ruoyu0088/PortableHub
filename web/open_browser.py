@@ -1,6 +1,6 @@
 """
 PortableHub port probe & browser auto-launcher.
-Reads PORTABLEHUB_HOST and PORTABLEHUB_PORT defined in start.bat.
+Reads PORTABLEHUB_HOST and PORTABLEHUB_PORT defined in start_web.bat.
 
 Modes:
   default       : wait until PortableHub responds on /api/health, then open browser

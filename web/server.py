@@ -1,6 +1,6 @@
 """
 PortableHub - FastAPI Web 版后端主服务
-运行方式: python web/server.py（或双击 web/start.bat）
+运行方式: python web/server.py（或双击根目录 start_web.bat）
 """
 import asyncio
 from contextlib import asynccontextmanager

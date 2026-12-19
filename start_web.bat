@@ -7,8 +7,8 @@ set "PORTABLEHUB_HOST=127.0.0.1"
 set "PORTABLEHUB_PORT=18765"
 :: ================================================================
 
-set "WEB_DIR=%~dp0"
-for %%I in ("%WEB_DIR%..") do set "ROOT_DIR=%%~fI\"
+set "ROOT_DIR=%~dp0"
+set "WEB_DIR=%~dp0web\"
 
 :: ========== Python 环境自动探测 ==========
 :: 可通过环境变量 PORTABLEHUB_PYTHON 指定，否则依次查找 .venv -> pixi_env -> 系统 PATH 中的 python
@@ -42,7 +42,7 @@ if "%PORT_STATE%"=="0" (
 
 if "%PORT_STATE%"=="2" (
     echo [错误] 端口 %PORTABLEHUB_PORT% 已被本机其他程序占用！
-    echo 请打开 %WEB_DIR%start.bat 修改顶部的 PORTABLEHUB_PORT 为其他端口号。
+    echo 请打开 %ROOT_DIR%start_web.bat 修改顶部的 PORTABLEHUB_PORT 为其他端口号。
     pause
     exit /b 1
 )

@@ -55,7 +55,7 @@
    ```
 4. **Launch**:
    - **Native Desktop Edition (Dear ImGui / `imgui-bundle` + `imgui-kit`)**: Double-click `start_desktop.bat` (or run `python desktop.py`) — native borderless Win11 window with zero web server overhead, 13 themes, live font reloading, collapsible detail inspector, and Flow Launcher (`Ctrl+K`).
-   - **Web Edition**: Double-click `web\start.bat` (or run `python web/server.py`) — opens `http://127.0.0.1:18765`.
+   - **Web Edition**: Double-click `start_web.bat` (or run `python web/server.py`) — opens `http://127.0.0.1:18765`.
 
 ### Configuration
 
@@ -67,7 +67,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `config/app_config.json` | Categories, `ignored_dirs`, `multi_app_dirs` (e.g. `bin`), `bin_suites`, and `cli_only_folders`. |
 | `config/catalog.json` | Built-in app metadata, descriptions, tags, and update-check rules. |
 | `config/auto_update.json` | One-click auto-update recipes (`github_asset`, `regex_page`, `direct_url`, `preserve` paths, extraction modes). |
-| `web/start.bat` | Centralized `PORTABLEHUB_HOST`, `PORTABLEHUB_PORT` (default `18765`), and optional `PORTABLEHUB_PYTHON` override. |
+| `start_web.bat` | Centralized `PORTABLEHUB_HOST`, `PORTABLEHUB_PORT` (default `18765`), and optional `PORTABLEHUB_PYTHON` override. |
 
 - **Flow Launcher Style Quick Launcher (`Ctrl+K`) & Custom Actions (`config/launcher_actions.json`)**
   - Press `Ctrl+K` (or `Alt+K`) anywhere to fuzzy/acronym search across Chinese, English, and Japanese names/descriptions, press `Enter` to launch the #1 match, or `Tab` / `Shift+Enter` for the Action Menu (Double Commander, Explorer, Update Check, Auto-Update, Defender Scan, and user-defined custom actions).
@@ -127,7 +127,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    ```
 4. **启动方式**：
    - **本地桌面版（`imgui-bundle` + `imgui-kit`）**：双击运行 `start_desktop.bat`（或 `python desktop.py`），无需启动网页服务，原生无边框 Win11 窗口、13 套主题（含赛博暗夜）、实时字体热重载、可折叠右侧详情面板与 `Ctrl+K` 快速启动器。
-   - **Web 版**：双击运行 `web\start.bat`（或直接运行 `python web/server.py`），自动在浏览器打开 `http://127.0.0.1:18765`。
+   - **Web 版**：双击运行 `start_web.bat`（或直接运行 `python web/server.py`），自动在浏览器打开 `http://127.0.0.1:18765`。
 
 ### 配置说明
 
@@ -139,7 +139,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
 | `config/app_config.json` | 分类列表、忽略目录（`ignored_dirs`）、多应用目录（`multi_app_dirs`）、套件聚合（`bin_suites`）与纯命令行目录（`cli_only_folders`）。 |
 | `config/catalog.json` | 内置软件知识库（中文简介、主页、更新源配置等）。 |
 | `config/auto_update.json` | 一键自动更新配方（下载正则、安装模式、更新时需保护的本地配置目录 `preserve`）。 |
-| `web/start.bat` | 统一配置监听地址与端口（`PORTABLEHUB_PORT`，默认 `18765`），自动探测 `.venv` / `pixi_env` / 系统 `PATH` 中的 Python（也支持通过环境变量 `PORTABLEHUB_PYTHON` 手动指定）。 |
+| `start_web.bat` | 统一配置监听地址与端口（`PORTABLEHUB_PORT`，默认 `18765`），自动探测 `.venv` / `pixi_env` / 系统 `PATH` 中的 Python（也支持通过环境变量 `PORTABLEHUB_PYTHON` 手动指定）。 |
 
 ### 后续计划
 - [x] 中 / 英 / 日三语界面、三语软件库与 AI 三语同步生成
@@ -178,5 +178,5 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    ```
 4. **起動**：
    - **デスクトップ版（`imgui-bundle` + `imgui-kit`）**：`start_desktop.bat` をダブルクリック（または `python desktop.py`）でローカルサーバー不要のネイティブ Win11 アプリとして起動できます。
-   - **Web 版**：`web\start.bat` をダブルクリック（または `python web/server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
+   - **Web 版**：`start_web.bat` をダブルクリック（または `python web/server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
 
