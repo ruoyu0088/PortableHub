@@ -566,6 +566,30 @@
         "en": "Resolves the latest 64-bit portable krita-x64-*.zip from Krita's official download page (KDE CDN) and cleanly replaces bin/lib/python/share to avoid stale Qt/Python DLL conflicts while preserving any local config/data/resources folders (user brushes and settings in %APPDATA%\\krita remain untouched).",
         "ja": "Krita 公式ダウンロードページ（KDE CDN）から最新の 64bit ポータブル版 krita-x64-*.zip を取得し、古い Qt/Python DLL 競合を防ぐため bin/lib/python/share をクリーン置換します。ローカルの config/data/resources は保持され、%APPDATA%\\krita の設定・ブラシもそのまま維持されます。"
       }
+    },
+    "FreeCAD": {
+      "match_tokens": [
+        "exe:freecad",
+        "pe:freecad",
+        "dir:freecad"
+      ],
+      "source_type": "github_asset",
+      "github_repo": "FreeCAD/FreeCAD",
+      "asset_regex": "^FreeCAD_[\\d.]+.*Windows-x86_64.*\\.7z$",
+      "install_mode": "zip_replace",
+      "strip_top_dir": "auto",
+      "preserve": [
+        "user_data",
+        "portable*",
+        "*.bat",
+        "*.cmd"
+      ],
+      "notes": "从 GitHub Releases 下载最新 64 位便携版 FreeCAD_*-Windows-x86_64*.7z（优先使用多线程 7-Zip 快速解包），干净替换 bin/data/lib/Mod/share 等内置组件以避免跨版本依赖冲突（FreeCAD 用户配置、宏与插件默认存于 %APPDATA%\\FreeCAD，不受影响；如目录内有自定义 user_data/portable* 或启动脚本也会自动保留）。",
+      "notes_i18n": {
+        "zh": "从 GitHub Releases 下载最新 64 位便携版 FreeCAD_*-Windows-x86_64*.7z（优先使用多线程 7-Zip 快速解包），干净替换 bin/data/lib/Mod/share 等内置组件以避免跨版本依赖冲突（FreeCAD 用户配置、宏与插件默认存于 %APPDATA%\\FreeCAD，不受影响；如目录内有自定义 user_data/portable* 或启动脚本也会自动保留）。",
+        "en": "Downloads the latest 64-bit portable FreeCAD_*-Windows-x86_64*.7z from GitHub Releases (fast multi-threaded 7-Zip extraction) and cleanly replaces built-in bin/data/lib/Mod/share files to prevent cross-version DLL conflicts. User preferences, macros, and addons in %APPDATA%\\FreeCAD remain untouched, and local user_data/portable*/scripts are preserved.",
+        "ja": "GitHub Releases から最新の 64bit ポータブル版 FreeCAD_*-Windows-x86_64*.7z をダウンロード（7-Zip マルチスレッド高速展開）し、バージョン間の DLL 競合を防ぐため bin/data/lib/Mod/share をクリーン置換します。%APPDATA%\\FreeCAD の設定・マクロ・アドオンは維持され、ローカルの user_data や起動スクリプトも自動保護されます。"
+      }
     }
   }
 }

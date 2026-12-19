@@ -311,7 +311,9 @@ def _safe_extract_with_7z(archive_path: Path, dest_dir: Path) -> None:
         [str(seven_z), "l", "-slt", str(archive_path)],
         capture_output=True,
         text=True,
-        timeout=60,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if list_res.returncode != 0:
@@ -338,7 +340,9 @@ def _safe_extract_with_7z(archive_path: Path, dest_dir: Path) -> None:
         [str(seven_z), "x", "-y", f"-o{dest_dir}", str(archive_path)],
         capture_output=True,
         text=True,
-        timeout=180,
+        encoding="utf-8",
+        errors="replace",
+        timeout=420,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if ext_res.returncode != 0:
@@ -370,19 +374,23 @@ def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
         _safe_extract_with_7z(archive_path, dest_dir)
         return
 
+    # For .7z archives, prefer multi-threaded 7z.exe when installed (much faster for huge archives like FreeCAD)
+    if suf == ".7z" and _find_7z_exe():
+        _safe_extract_with_7z(archive_path, dest_dir)
+        return
+
     # Support .7z / .tar.gz / .tar.xz / .tar.zst via Windows 11 built-in bsdtar (libarchive)
     tar_exe = shutil.which("tar") or r"C:\Windows\System32\tar.exe"
     if not Path(tar_exe).is_file():
-        if suf == ".7z" and _find_7z_exe():
-            _safe_extract_with_7z(archive_path, dest_dir)
-            return
         raise RuntimeError(f"无法解压 {suf} 格式：系统未找到 tar.exe")
 
     list_res = subprocess.run(
         [tar_exe, "-tf", str(archive_path)],
         capture_output=True,
         text=True,
-        timeout=60,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if list_res.returncode != 0:
@@ -402,7 +410,9 @@ def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
         [tar_exe, "-xf", str(archive_path), "-C", str(dest_dir)],
         capture_output=True,
         text=True,
-        timeout=180,
+        encoding="utf-8",
+        errors="replace",
+        timeout=420,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if ext_res.returncode != 0:
