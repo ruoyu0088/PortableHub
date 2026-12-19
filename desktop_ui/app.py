@@ -37,7 +37,7 @@ from imgui_kit import (
     with_alpha,
 )
 
-from scanner import BASE_DIR, STATIC_DIR
+from core.scanner import BASE_DIR, STATIC_DIR
 
 from .backend import PortableHubBackend
 from .i18n import (

@@ -1,9 +1,9 @@
 """PortableHub Native Desktop Edition Entry Point (imgui-bundle + imgui-kit).
 
 Usage:
-    python desktop.py
-    python desktop.py --theme cyber_obsidian --lang zh
-    python desktop.py --theme light --lang en
+    python desktop_ui/main.py
+    python desktop_ui/main.py --theme cyber_obsidian --lang zh
+    python desktop_ui/main.py --theme light --lang en
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 # Ensure PortableHub root is on sys.path regardless of CWD
-_ROOT = str(Path(__file__).resolve().parent)
+_ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 

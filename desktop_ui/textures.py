@@ -11,7 +11,7 @@ from typing import Dict, Optional, Tuple
 
 from imgui_kit import GLTexture
 
-from scanner import STATIC_DIR
+from core.scanner import STATIC_DIR
 
 
 class TextureCache:

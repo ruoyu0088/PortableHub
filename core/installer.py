@@ -23,9 +23,9 @@ from urllib.parse import unquote, urlparse
 import httpx
 import psutil
 
-from catalog_data import get_auto_update_recipes
-from scanner import DATA_DIR, format_size
-from updater import parse_version_tuple
+from .catalog_data import get_auto_update_recipes
+from .scanner import DATA_DIR, format_size
+from .updater import parse_version_tuple
 
 DOWNLOADS_ROOT = DATA_DIR / "downloads"
 USER_AGENT = "PortableHub/1.0 (+https://localhost; Windows Portable Auto-Updater)"

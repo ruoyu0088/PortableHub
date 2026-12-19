@@ -26,4 +26,4 @@ if not defined PYTHON_EXE (
 )
 
 cd /d "%~dp0"
-start "" "%PYTHON_EXE%" "%~dp0desktop.py" %*
+start "" "%PYTHON_EXE%" "%~dp0desktop_ui\main.py" %*

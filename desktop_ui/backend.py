@@ -27,17 +27,17 @@ import httpx
 from PIL import Image
 from imgui_kit import Signal
 
-from ai_helper import build_ai_prompt, extract_ai_fields
-from catalog_data import get_categories, get_launcher_actions
-from installer import find_auto_update_recipe, run_auto_update
-from merger import (
+from core.ai_helper import build_ai_prompt, extract_ai_fields
+from core.catalog_data import get_categories, get_launcher_actions
+from core.installer import find_auto_update_recipe, run_auto_update
+from core.merger import (
     apply_merge,
     build_batch_translation_prompt,
     import_batch_translations,
     list_missing_translations,
     preview_merge,
 )
-from scanner import (
+from core.scanner import (
     APPS_ROOT,
     SCREENSHOTS_DIR,
     compute_size_and_stats,
@@ -48,12 +48,12 @@ from scanner import (
     save_db,
     scan_apps,
 )
-from screenshots import USER_AGENT as SHOT_UA
-from screenshots import fetch_screenshots_for_app
-from shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
-from updater import USER_AGENT as UPD_UA
-from updater import check_single_app_update, compare_versions
-from virustotal import (
+from core.screenshots import USER_AGENT as SHOT_UA
+from core.screenshots import fetch_screenshots_for_app
+from core.shortcuts_mgr import SHORTCUTS_DIR, create_all_shortcuts, create_shortcut_for_app
+from core.updater import USER_AGENT as UPD_UA
+from core.updater import check_single_app_update, compare_versions
+from core.virustotal import (
     check_file_virustotal,
     compute_file_sha256,
     record_manual_vt_result,

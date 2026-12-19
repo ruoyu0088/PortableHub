@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_DIR = BASE_DIR / "config"
 APP_CONFIG_PATH = CONFIG_DIR / "app_config.json"
 CATALOG_PATH = CONFIG_DIR / "catalog.json"

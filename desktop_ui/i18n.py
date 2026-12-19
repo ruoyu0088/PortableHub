@@ -141,7 +141,7 @@ _DESKTOP_EXTRA: Dict[str, Dict[str, str]] = {
 def _load_web_i18n_messages() -> Dict[str, Dict[str, str]]:
     """Extract zh/en/ja string tables from static/i18n.js cleanly."""
     out: Dict[str, Dict[str, str]] = {lg: dict(_DESKTOP_EXTRA[lg]) for lg in SUPPORTED_LANGS}
-    js_path = Path(__file__).resolve().parent.parent / "static" / "i18n.js"
+    js_path = Path(__file__).resolve().parent.parent / "web" / "static" / "i18n.js"
     if not js_path.is_file():
         return out
     src = js_path.read_text(encoding="utf-8", errors="ignore")

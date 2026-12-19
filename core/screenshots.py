@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 import httpx
 from PIL import Image
 
-from scanner import SCREENSHOTS_DIR
+from .scanner import SCREENSHOTS_DIR
 
 USER_AGENT = "PortableHub/1.0 (+https://localhost)"
 

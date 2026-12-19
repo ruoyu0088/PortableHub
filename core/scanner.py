@@ -17,7 +17,7 @@ import win32con
 import win32gui
 import win32ui
 
-from catalog_data import (
+from .catalog_data import (
     get_bin_suites,
     get_catalog,
     get_catalog_mtime,
@@ -25,7 +25,7 @@ from catalog_data import (
     get_multi_app_dirs,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 APPS_ROOT = BASE_DIR.parent
 STATIC_DIR = BASE_DIR / "static"
 ICONS_DIR = STATIC_DIR / "icons"

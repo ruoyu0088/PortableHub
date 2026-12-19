@@ -11,8 +11,8 @@ from typing import Any, Dict, List, Set
 import pythoncom
 from win32com.shell import shell
 
-from catalog_data import get_cli_only_folders
-from scanner import APPS_ROOT
+from .catalog_data import get_cli_only_folders
+from .scanner import APPS_ROOT
 
 SHORTCUTS_DIR = APPS_ROOT / "shortcuts"
 

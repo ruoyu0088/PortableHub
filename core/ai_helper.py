@@ -11,8 +11,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from catalog_data import get_categories
-from scanner import get_exe_version_info
+from .catalog_data import get_categories
+from .scanner import get_exe_version_info
 
 CAT_ALIAS_MAP = {
     "创意设计": "creative",

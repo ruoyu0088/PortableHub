@@ -54,7 +54,7 @@
    pip install -r requirements.txt
    ```
 4. **Launch**:
-   - **Native Desktop Edition (Dear ImGui / `imgui-bundle` + `imgui-kit`)**: Double-click `start_desktop.bat` (or run `python desktop.py`) — native borderless Win11 window with zero web server overhead, 13 themes, live font reloading, collapsible detail inspector, and Flow Launcher (`Ctrl+K`).
+   - **Native Desktop Edition (Dear ImGui / `imgui-bundle` + `imgui-kit`)**: Double-click `start_desktop.bat` (or run `python desktop_ui/main.py`) — native borderless Win11 window with zero web server overhead, 13 themes, live font reloading, collapsible detail inspector, and Flow Launcher (`Ctrl+K`).
    - **Web Edition**: Double-click `start_web.bat` (or run `python web/server.py`) — opens `http://127.0.0.1:18765`.
 
 ### Configuration
@@ -126,7 +126,7 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    pip install -r requirements.txt
    ```
 4. **启动方式**：
-   - **本地桌面版（`imgui-bundle` + `imgui-kit`）**：双击运行 `start_desktop.bat`（或 `python desktop.py`），无需启动网页服务，原生无边框 Win11 窗口、13 套主题（含赛博暗夜）、实时字体热重载、可折叠右侧详情面板与 `Ctrl+K` 快速启动器。
+   - **本地桌面版（`imgui-bundle` + `imgui-kit`）**：双击运行 `start_desktop.bat`（或 `python desktop_ui/main.py`），无需启动网页服务，原生无边框 Win11 窗口、13 套主题（含赛博暗夜）、实时字体热重载、可折叠右侧详情面板与 `Ctrl+K` 快速启动器。
    - **Web 版**：双击运行 `start_web.bat`（或直接运行 `python web/server.py`），自动在浏览器打开 `http://127.0.0.1:18765`。
 
 ### 配置说明
@@ -177,6 +177,6 @@ All rules and metadata are cleanly separated from Python source code and **hot-r
    pip install -r requirements.txt
    ```
 4. **起動**：
-   - **デスクトップ版（`imgui-bundle` + `imgui-kit`）**：`start_desktop.bat` をダブルクリック（または `python desktop.py`）でローカルサーバー不要のネイティブ Win11 アプリとして起動できます。
+   - **デスクトップ版（`imgui-bundle` + `imgui-kit`）**：`start_desktop.bat` をダブルクリック（または `python desktop_ui/main.py`）でローカルサーバー不要のネイティブ Win11 アプリとして起動できます。
    - **Web 版**：`start_web.bat` をダブルクリック（または `python web/server.py`）すると自動的に `http://127.0.0.1:18765` が開きます。
 

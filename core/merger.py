@@ -13,9 +13,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from ai_helper import _extract_lang_block, _parse_features, _parse_tags, _try_parse_json
-from catalog_data import CATALOG_PATH, get_catalog
-from scanner import DATA_DIR, DB_PATH, load_saved_db, normalize_token, save_db
+from .ai_helper import _extract_lang_block, _parse_features, _parse_tags, _try_parse_json
+from .catalog_data import CATALOG_PATH, get_catalog
+from .scanner import DATA_DIR, DB_PATH, load_saved_db, normalize_token, save_db
 
 BACKUPS_DIR = DATA_DIR / "backups"
 

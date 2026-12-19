@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from scanner import clean_version_str
+from .scanner import clean_version_str
 
 USER_AGENT = "PortableHub/1.0 (+https://localhost; Windows Portable App Manager)"
 
