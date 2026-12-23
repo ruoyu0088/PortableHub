@@ -39,16 +39,20 @@ from core.catalog_data import (
     AUTO_UPDATE_PATH,
     CATALOG_PATH,
     LAUNCHER_ACTIONS_PATH,
+    USER_CATALOG_PATH,
     get_categories,
     get_launcher_actions,
+    upsert_user_catalog_entry,
 )
 from core.installer import find_auto_update_recipe, run_auto_update
 from core.merger import (
     apply_merge,
+    apply_user_to_system_merge,
     build_batch_translation_prompt,
     import_batch_translations,
     list_missing_translations,
     preview_merge,
+    preview_user_to_system_merge,
 )
 from core.scanner import (
     APPS_ROOT,
@@ -218,6 +222,13 @@ class MergeApplyPayload(BaseModel):
     selected_keys: Optional[List[str]] = None
     merge_to_catalog: bool = True
     sync_to_local_db: bool = True
+    target_catalog: str = "user"  # "user" (data/user_catalog.json, gitignored) | "system" (config/catalog.json)
+
+
+class PromoteUserPayload(BaseModel):
+    mode: str = "prefer_incoming"
+    selected_keys: Optional[List[str]] = None
+    clear_merged: bool = True
 
 
 class BatchPromptPayload(BaseModel):
@@ -230,6 +241,7 @@ class BatchPromptPayload(BaseModel):
 class BatchImportPayload(BaseModel):
     raw_text: str
     preview_only: bool = False
+    target_catalog: str = "user"
 
 
 def _enrich_app(app_item: Dict[str, Any]) -> Dict[str, Any]:
@@ -314,7 +326,7 @@ async def dev_version():
         "html": _asset_mtime(WEB_STATIC_DIR / "index.html"),
         "css": _asset_mtime(WEB_STATIC_DIR / "styles.css"),
         "js": f"{_asset_mtime(WEB_STATIC_DIR / 'i18n.js')}:{_asset_mtime(WEB_STATIC_DIR / 'app.js')}",
-        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}:{_asset_mtime(LAUNCHER_ACTIONS_PATH)}",
+        "config": f"{_asset_mtime(APP_CONFIG_PATH)}:{_asset_mtime(CATALOG_PATH)}:{_asset_mtime(USER_CATALOG_PATH)}:{_asset_mtime(AUTO_UPDATE_PATH)}:{_asset_mtime(LAUNCHER_ACTIONS_PATH)}",
     }
 
 
@@ -546,6 +558,8 @@ async def update_app_info(folder: str, payload: AppUpdatePayload):
             item["local_version"] = data["manual_version"]
 
         save_db(db)
+        # Save user-edited software profile separately into gitignored data/user_catalog.json
+        upsert_user_catalog_entry(folder, item)
         return {"ok": True, "app": _enrich_app(item), "stats": _compute_stats(db)}
 
 
@@ -625,7 +639,8 @@ async def _run_auto_update_background(folder: str, app_snapshot: Dict[str, Any],
                     # Keep Flow Launcher shortcut synced if shortcuts/ already exists
                     if SHORTCUTS_DIR.is_dir() and not cur.get("is_cli_tool"):
                         try:
-                            await asyncio.to_thread(create_shortcut_for_app, cur)
+                            cur_lang = db.get("settings", {}).get("language", "zh")
+                            await asyncio.to_thread(create_shortcut_for_app, cur, cur_lang)
                         except Exception:
                             pass
 
@@ -907,6 +922,8 @@ async def import_app_ai_reply(folder: str, payload: AiReplyPayload):
         item["ai_imported"] = True
         token = db.get("settings", {}).get("github_token", "")
         save_db(db)
+        # Persist AI-imported software profile separately into gitignored data/user_catalog.json
+        upsert_user_catalog_entry(folder, item)
         snapshot = dict(item)
 
     extra_notes = []
@@ -947,21 +964,23 @@ async def import_app_ai_reply(folder: str, payload: AiReplyPayload):
 
 
 @app.post("/api/shortcuts/create-all")
-async def api_create_all_shortcuts():
+async def api_create_all_shortcuts(lang: Optional[str] = None):
     db = load_saved_db()
     apps_list = list(db.get("apps", {}).values())
-    res = await asyncio.to_thread(create_all_shortcuts, apps_list, False)
+    use_lang = lang or db.get("settings", {}).get("language", "zh")
+    res = await asyncio.to_thread(create_all_shortcuts, apps_list, False, use_lang)
     return res
 
 
 @app.post("/api/apps/{folder}/shortcut")
-async def api_create_single_shortcut(folder: str):
+async def api_create_single_shortcut(folder: str, lang: Optional[str] = None):
     db = load_saved_db()
     item = db.get("apps", {}).get(folder)
     if not item:
         raise HTTPException(status_code=404, detail="未找到该应用程序")
+    use_lang = lang or db.get("settings", {}).get("language", "zh")
     try:
-        res = await asyncio.to_thread(create_shortcut_for_app, item)
+        res = await asyncio.to_thread(create_shortcut_for_app, item, use_lang)
         return res
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1350,11 +1369,42 @@ async def api_merge_apply(payload: MergeApplyPayload):
                 payload.selected_keys,
                 payload.merge_to_catalog,
                 payload.sync_to_local_db,
+                payload.target_catalog,
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"合并失败: {e}")
+        db = load_saved_db()
+        return {
+            "ok": True,
+            **res,
+            "apps": _sorted_apps(db),
+            "stats": _compute_stats(db),
+        }
+
+
+@app.get("/api/user-catalog/preview")
+async def api_user_catalog_preview(mode: str = "prefer_incoming"):
+    try:
+        res = await asyncio.to_thread(preview_user_to_system_merge, mode)
+        return {"ok": True, **res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"预览用户知识库失败: {e}")
+
+
+@app.post("/api/user-catalog/promote")
+async def api_user_catalog_promote(payload: PromoteUserPayload):
+    async with _DB_LOCK:
+        try:
+            res = await asyncio.to_thread(
+                apply_user_to_system_merge,
+                payload.mode,
+                payload.selected_keys,
+                payload.clear_merged,
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"合并写入系统知识库失败: {e}")
         db = load_saved_db()
         return {
             "ok": True,
@@ -1389,7 +1439,12 @@ async def api_i18n_translation_prompt(payload: BatchPromptPayload):
 async def api_i18n_import_translations(payload: BatchImportPayload):
     async with _DB_LOCK:
         try:
-            res = await asyncio.to_thread(import_batch_translations, payload.raw_text, payload.preview_only)
+            res = await asyncio.to_thread(
+                import_batch_translations,
+                payload.raw_text,
+                payload.preview_only,
+                payload.target_catalog,
+            )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         except Exception as e:

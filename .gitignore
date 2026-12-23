@@ -5,8 +5,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Runtime database & user secrets (e.g., optional GitHub Token in apps_db.json)
+# User-maintained software catalog (data/user_catalog.json), runtime DB & user secrets (NOT tracked by Git)
 data/
+config/user_*.json
 
 # Auto-extracted icons & cached/uploaded screenshots
 static/icons/

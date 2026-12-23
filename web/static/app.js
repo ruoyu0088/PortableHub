@@ -719,9 +719,10 @@ async function createAllShortcuts() {
   const btn = document.getElementById("btnCreateShortcuts");
   if (btn) btn.disabled = true;
   try {
-    const res = await api("/api/shortcuts/create-all", { method: "POST" });
+    const lang = typeof getLang === "function" ? getLang() : "zh";
+    const res = await api(`/api/shortcuts/create-all?lang=${encodeURIComponent(lang)}`, { method: "POST" });
     showToast(
-      `已同步 ${res.total_synced} 个快捷方式到 shortcuts 目录（新建 ${res.created_count}，更新 ${res.updated_count}，跳过 ${res.skipped_count} 个纯命令行/无主程序）`,
+      `已同步 ${res.total_synced} 个快捷方式 [${res.lang || lang}]（新建 ${res.created_count}，更新 ${res.updated_count}，跳过 ${res.skipped_count}）`,
       "success"
     );
   } catch (e) {
@@ -733,9 +734,10 @@ async function createAllShortcuts() {
 
 async function createSingleShortcut(folder) {
   try {
-    const res = await api(`/api/apps/${encodeURIComponent(folder)}/shortcut`, { method: "POST" });
+    const lang = typeof getLang === "function" ? getLang() : "zh";
+    const res = await api(`/api/apps/${encodeURIComponent(folder)}/shortcut?lang=${encodeURIComponent(lang)}`, { method: "POST" });
     const verb = res.action === "created" ? "已创建" : "已更新";
-    showToast(`${verb}快捷方式：${res.shortcut_name}（位于 shortcuts 目录）`, "success");
+    showToast(`${verb}快捷方式 [${res.lang || lang}]：${res.shortcut_name}`, "success");
   } catch (e) {
     showToast(`创建快捷方式失败: ${e.message}`, "error");
   }
@@ -2923,21 +2925,35 @@ function initMergeDropzone() {
   });
 }
 
+const PROMOTE_STATE = {
+  preview: null,
+  selectedKeys: new Set(),
+};
+
 function openMergeModal(initialTab = "import") {
   document.getElementById("mergeModal").classList.remove("hidden");
   switchMergeTab(initialTab);
-  // Refresh missing count badge in background
+  // Refresh missing & user-promote counts in background
   loadMissingTranslations(initialTab === "translate");
+  loadPromotePreview();
 }
 
 function switchMergeTab(tab) {
   const isImp = tab === "import";
+  const isTr = tab === "translate";
+  const isProm = tab === "promote";
   document.getElementById("mergeTabBtnImport").classList.toggle("active", isImp);
-  document.getElementById("mergeTabBtnTranslate").classList.toggle("active", !isImp);
+  document.getElementById("mergeTabBtnTranslate").classList.toggle("active", isTr);
+  const promBtn = document.getElementById("mergeTabBtnPromote");
+  if (promBtn) promBtn.classList.toggle("active", isProm);
   document.getElementById("mergePanelImport").classList.toggle("hidden", !isImp);
-  document.getElementById("mergePanelTranslate").classList.toggle("hidden", isImp);
-  if (!isImp) {
+  document.getElementById("mergePanelTranslate").classList.toggle("hidden", !isTr);
+  const promPanel = document.getElementById("mergePanelPromote");
+  if (promPanel) promPanel.classList.toggle("hidden", !isProm);
+  if (isTr) {
     loadMissingTranslations(true);
+  } else if (isProm) {
+    loadPromotePreview();
   }
 }
 
@@ -3066,6 +3082,8 @@ async function applyMergeNow() {
   const btn = document.getElementById("btnApplyMerge");
   btn.disabled = true;
   try {
+    const toSysEl = document.getElementById("mergeTargetSystem");
+    const targetCatalog = toSysEl && toSysEl.checked ? "system" : "user";
     const res = await api("/api/merge/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3075,6 +3093,7 @@ async function applyMergeNow() {
         selected_keys: selected,
         merge_to_catalog: document.getElementById("mergeTargetCatalog").checked,
         sync_to_local_db: document.getElementById("mergeTargetLocalDb").checked,
+        target_catalog: targetCatalog,
       }),
     });
     if (res.apps) STATE.apps = res.apps;
@@ -3094,6 +3113,7 @@ async function applyMergeNow() {
 
     await refreshMergePreview();
     await loadMissingTranslations(false);
+    await loadPromotePreview();
 
     const needTr = res.needs_translation_keys || [];
     if (needTr.length > 0) {
@@ -3273,10 +3293,153 @@ async function importBatchTrReply() {
     document.getElementById("trPreviewBox").classList.add("hidden");
     showToast(t("tr_import_done", { count: res.matched_count, rem: res.remaining_missing }), "success");
     await loadMissingTranslations(true);
+    await loadPromotePreview();
   } catch (e) {
     showToast(e.message, "error");
     await previewBatchTrReply();
   } finally {
     btn.disabled = false;
+  }
+}
+
+async function loadPromotePreview() {
+  const modeEl = document.getElementById("promoteModeSelect");
+  const mode = modeEl ? modeEl.value : "prefer_incoming";
+  try {
+    const res = await api(`/api/user-catalog/preview?mode=${encodeURIComponent(mode)}`);
+    PROMOTE_STATE.preview = res;
+    PROMOTE_STATE.selectedKeys = new Set(
+      (res.items || []).filter((it) => it.status === "new" || it.status === "update").map((it) => it.incoming_key)
+    );
+    const badge = document.getElementById("mergePromoteBadge");
+    if (badge) {
+      const cnt = res.total_user || 0;
+      badge.textContent = String(cnt);
+      badge.classList.toggle("hidden", cnt <= 0);
+    }
+    renderPromotePreview();
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
+function renderPromotePreview() {
+  const p = PROMOTE_STATE.preview;
+  const emptyEl = document.getElementById("promoteEmptyHint");
+  const areaEl = document.getElementById("promotePreviewArea");
+  if (!emptyEl || !areaEl) return;
+  if (!p || !(p.items || []).length) {
+    emptyEl.classList.remove("hidden");
+    areaEl.classList.add("hidden");
+    return;
+  }
+  emptyEl.classList.add("hidden");
+  areaEl.classList.remove("hidden");
+
+  const c = p.counts || {};
+  document.getElementById("promoteSummaryText").textContent = t("promote_summary_fmt", {
+    total: p.total_user || 0,
+    nNew: c.new || 0,
+    nUpd: c.update || 0,
+    nSame: c.unchanged || 0,
+    nTr: c.needs_translation || 0,
+  });
+
+  const order = { new: 0, update: 1, unchanged: 2 };
+  const sorted = [...(p.items || [])].sort(
+    (a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.name.localeCompare(b.name, t("locale"))
+  );
+  const listEl = document.getElementById("promoteItemsList");
+  listEl.innerHTML = sorted
+    .map((it) => {
+      const checked = PROMOTE_STATE.selectedKeys.has(it.incoming_key) ? "checked" : "";
+      const stLabel =
+        it.status === "new"
+          ? t("merge_status_new")
+          : it.status === "update"
+            ? t("merge_status_update")
+            : t("merge_status_unchanged");
+      const trPill =
+        it.missing_langs && it.missing_langs.length
+          ? `<span class="merge-pill warn">${esc(t("merge_badge_untrans"))} (${esc(it.missing_langs.join("/"))})</span>`
+          : "";
+      const fieldHint =
+        it.status === "update" && it.changed_fields?.length
+          ? ` [${it.changed_fields.slice(0, 6).join(", ")}${it.changed_fields.length > 6 ? "…" : ""}]`
+          : "";
+      return `
+        <label class="merge-item-row">
+          <input type="checkbox" ${checked} onchange="togglePromoteKey('${esc(it.incoming_key)}', this.checked)" />
+          <div class="merge-item-main">
+            <div class="merge-item-title">
+              <span>${esc(it.name)}</span>
+              <span class="launcher-mini-tag">${esc(it.incoming_key)}</span>
+              <span class="merge-pill ${esc(it.status)}">${esc(stLabel)}</span>
+              ${trPill}
+            </div>
+            <div class="merge-item-sub">${esc(it.subtitle || "--")}${esc(fieldHint)}</div>
+          </div>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function togglePromoteKey(key, checked) {
+  if (checked) PROMOTE_STATE.selectedKeys.add(key);
+  else PROMOTE_STATE.selectedKeys.delete(key);
+}
+
+function selectPromoteItems(which) {
+  const p = PROMOTE_STATE.preview;
+  if (!p) return;
+  if (which === "none") {
+    PROMOTE_STATE.selectedKeys = new Set();
+  } else {
+    PROMOTE_STATE.selectedKeys = new Set(
+      (p.items || []).filter((it) => it.status === "new" || it.status === "update").map((it) => it.incoming_key)
+    );
+  }
+  renderPromotePreview();
+}
+
+async function applyPromoteNow() {
+  const selected = Array.from(PROMOTE_STATE.selectedKeys);
+  if (!selected.length) {
+    showToast("请至少勾选 1 个要合并到系统知识库的条目", "error");
+    return;
+  }
+  const btn = document.getElementById("btnApplyPromote");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api("/api/user-catalog/promote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: document.getElementById("promoteModeSelect").value,
+        selected_keys: selected,
+        clear_merged: document.getElementById("promoteClearMerged").checked,
+      }),
+    });
+    if (res.apps) STATE.apps = res.apps;
+    if (res.stats) STATE.stats = res.stats;
+    renderStats();
+    renderCategories();
+    renderApps();
+
+    showToast(
+      t("promote_done_toast", {
+        added: (res.added_to_system || []).length,
+        upd: (res.updated_in_system || []).length,
+        rem: res.remaining_user_count || 0,
+      }),
+      "success"
+    );
+    await loadPromotePreview();
+    await loadMissingTranslations(false);
+  } catch (e) {
+    showToast(e.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }

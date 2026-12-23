@@ -28,14 +28,16 @@ from PIL import Image
 from imgui_kit import Signal
 
 from core.ai_helper import build_ai_prompt, extract_ai_fields
-from core.catalog_data import get_categories, get_launcher_actions
+from core.catalog_data import get_categories, get_launcher_actions, upsert_user_catalog_entry
 from core.installer import find_auto_update_recipe, run_auto_update
 from core.merger import (
     apply_merge,
+    apply_user_to_system_merge,
     build_batch_translation_prompt,
     import_batch_translations,
     list_missing_translations,
     preview_merge,
+    preview_user_to_system_merge,
 )
 from core.scanner import (
     APPS_ROOT,
@@ -483,7 +485,8 @@ class PortableHubBackend:
                                 cur["icon_url"] = ic
                             if SHORTCUTS_DIR.is_dir() and not cur.get("is_cli_tool"):
                                 try:
-                                    create_shortcut_for_app(cur)
+                                    cur_lang = cur_db.get("settings", {}).get("language", "zh")
+                                    create_shortcut_for_app(cur, lang=cur_lang)
                                 except Exception:
                                     pass
                         if result.get("target_version") and not cur.get("latest_version"):
@@ -642,15 +645,16 @@ class PortableHubBackend:
         self.toast_requested.emit_queued("已移除该截图", "info")
 
     # ---------- Shortcuts ----------
-    def create_all_shortcuts_async(self) -> None:
+    def create_all_shortcuts_async(self, lang: Optional[str] = None) -> None:
         def _work() -> None:
             try:
                 with self._lock:
                     db = load_saved_db()
                     apps_list = list(db.get("apps", {}).values())
-                res = create_all_shortcuts(apps_list)
+                    use_lang = lang or db.get("settings", {}).get("language", "zh")
+                res = create_all_shortcuts(apps_list, lang=use_lang)
                 self.toast_requested.emit_queued(
-                    f"已同步 {res['total_synced']} 个快捷方式（新建 {res['created_count']}，更新 {res['updated_count']}）",
+                    f"已同步 {res['total_synced']} 个快捷方式 [{res.get('lang', use_lang)}]（新建 {res['created_count']}，更新 {res['updated_count']}）",
                     "ok",
                 )
             except Exception as e:
@@ -658,16 +662,19 @@ class PortableHubBackend:
 
         self._run_bg(_work)
 
-    def create_single_shortcut(self, folder: str) -> None:
+    def create_single_shortcut(self, folder: str, lang: Optional[str] = None) -> None:
         with self._lock:
             db = load_saved_db()
             item = db.get("apps", {}).get(folder)
             if not item:
                 return
             snap = dict(item)
+            use_lang = lang or db.get("settings", {}).get("language", "zh")
         try:
-            res = create_shortcut_for_app(snap)
-            self.toast_requested.emit_queued(f"已同步快捷方式：{res['shortcut_name']}", "ok")
+            res = create_shortcut_for_app(snap, lang=use_lang)
+            self.toast_requested.emit_queued(
+                f"已同步快捷方式 [{res.get('lang', use_lang)}]：{res['shortcut_name']}", "ok"
+            )
         except Exception as e:
             self.toast_requested.emit_queued(f"创建快捷方式失败: {e}", "err")
 
@@ -790,6 +797,8 @@ class PortableHubBackend:
             if updates.get("manual_version"):
                 item["local_version"] = updates["manual_version"]
             save_db(db)
+            # Persist user edits separately into gitignored data/user_catalog.json
+            upsert_user_catalog_entry(folder, item)
         self.reload_sync(emit_signal=True)
 
     def save_db_settings(
@@ -854,6 +863,8 @@ class PortableHubBackend:
                     item["ai_imported"] = True
                     token = db.get("settings", {}).get("github_token", "")
                     save_db(db)
+                    # Persist AI-imported profile separately into gitignored data/user_catalog.json
+                    upsert_user_catalog_entry(folder, item)
                     snap = dict(item)
 
                 if auto_check_update and snap.get("update_source") in ("github_release", "web_regex"):
@@ -985,12 +996,18 @@ class PortableHubBackend:
         except Exception as e:
             self.toast_requested.emit_queued(f"执行 Action 失败: {e}", "err")
 
-    # ---------- Merge & Batch Translation ----------
+    # ---------- Merge, User→System Promote & Batch Translation ----------
     def preview_merge_json(self, raw_text: str, mode: str) -> Dict[str, Any]:
         return preview_merge(raw_text, mode=mode)
 
     def apply_merge_json(
-        self, raw_text: str, mode: str, selected_keys: List[str], merge_cat: bool, sync_db: bool
+        self,
+        raw_text: str,
+        mode: str,
+        selected_keys: List[str],
+        merge_cat: bool,
+        sync_db: bool,
+        target_catalog: str = "user",
     ) -> Dict[str, Any]:
         with self._lock:
             res = apply_merge(
@@ -999,6 +1016,25 @@ class PortableHubBackend:
                 selected_keys=selected_keys,
                 merge_to_catalog=merge_cat,
                 sync_to_local_db=sync_db,
+                target_catalog=target_catalog,
+            )
+        self.reload_sync(emit_signal=True)
+        return res
+
+    def preview_user_to_system(self, mode: str = "prefer_incoming") -> Dict[str, Any]:
+        return preview_user_to_system_merge(mode=mode)
+
+    def apply_user_to_system(
+        self,
+        mode: str = "prefer_incoming",
+        selected_keys: Optional[List[str]] = None,
+        clear_merged: bool = True,
+    ) -> Dict[str, Any]:
+        with self._lock:
+            res = apply_user_to_system_merge(
+                mode=mode,
+                selected_keys=selected_keys,
+                clear_merged=clear_merged,
             )
         self.reload_sync(emit_signal=True)
         return res
@@ -1009,9 +1045,11 @@ class PortableHubBackend:
     def build_batch_tr_prompt(self, batch_index: int, batch_size: int, lang: str) -> Dict[str, Any]:
         return build_batch_translation_prompt(batch_index=batch_index, batch_size=batch_size, lang=lang)
 
-    def import_batch_tr(self, raw_text: str, preview_only: bool = False) -> Dict[str, Any]:
+    def import_batch_tr(
+        self, raw_text: str, preview_only: bool = False, target_catalog: str = "user"
+    ) -> Dict[str, Any]:
         with self._lock:
-            res = import_batch_translations(raw_text, preview_only=preview_only)
+            res = import_batch_translations(raw_text, preview_only=preview_only, target_catalog=target_catalog)
         if not preview_only:
             self.reload_sync(emit_signal=True)
         return res

@@ -197,7 +197,12 @@ class DetailInspector:
             # Secondary CTA row (auto-wraps cleanly)
             first_s = True
             if has_exe:
-                _wrap_btn(f"🔗 {tr(lang, 'btn_shortcut_one')}##ins_lnk", lambda: be.create_single_shortcut(folder), small=True, first_in_row=first_s)
+                _wrap_btn(
+                    f"🔗 {tr(lang, 'btn_shortcut_one')}##ins_lnk",
+                    lambda: be.create_single_shortcut(folder, lang),
+                    small=True,
+                    first_in_row=first_s,
+                )
                 first_s = False
             if item.get("homepage"):
                 _wrap_btn(f"🌐 {tr(lang, 'detail_meta_homepage')}##ins_home", lambda: webbrowser.open(item["homepage"]), small=True, first_in_row=first_s)
@@ -713,9 +718,17 @@ class MergeTranslateModal:
         self._raw_text: str = ""
         self._mode_idx: int = 0  # 0=fill_missing, 1=prefer_incoming, 2=new_only
         self._merge_cat: bool = True
+        self._merge_to_sys: bool = False  # Default: write to gitignored data/user_catalog.json
         self._sync_db: bool = True
         self._preview: Optional[Dict[str, Any]] = None
         self._selected: set[str] = set()
+
+        # Promote User -> System (Git) tab state
+        self._prom_mode_idx: int = 1  # default: prefer_incoming
+        self._prom_clear_merged: bool = True
+        self._prom_preview: Optional[Dict[str, Any]] = None
+        self._prom_selected: set[str] = set()
+        self._prom_count: int = 0
 
         # Batch Translate tab state
         self._missing_count: int = 0
@@ -725,6 +738,7 @@ class MergeTranslateModal:
         self._batch_keys: List[str] = []
         self._tr_prompt: str = ""
         self._tr_reply: str = ""
+        self._tr_to_sys: bool = False  # Default: write to gitignored data/user_catalog.json
         self._tr_preview_msg: str = ""
         self._tr_preview_err: str = ""
 
@@ -732,6 +746,23 @@ class MergeTranslateModal:
         self._tab = tab
         self._want_open = True
         self._refresh_missing()
+        self._refresh_promote()
+
+    def _refresh_promote(self) -> None:
+        modes = ("fill_missing", "prefer_incoming", "new_only")
+        try:
+            prev = self.app.backend.preview_user_to_system(modes[self._prom_mode_idx])
+            self._prom_preview = prev
+            self._prom_count = int(prev.get("total_user", 0))
+            self._prom_selected = {
+                it["incoming_key"]
+                for it in prev.get("items", [])
+                if it.get("status") in ("new", "update")
+            }
+        except Exception as e:
+            self._prom_preview = None
+            self._prom_count = 0
+            self.app.toast(str(e), "err")
 
     def _refresh_missing(self) -> None:
         items = self.app.backend.get_missing_translations()
@@ -799,11 +830,13 @@ class MergeTranslateModal:
             imgui.spacing()
 
             # Top Tab Switcher
-            for tk, tlbl in (
+            tabs = (
                 ("import", tr(lang, "merge_tab_import")),
                 ("translate", f"{tr(lang, 'merge_tab_translate')} ({self._missing_count})" if self._missing_count else tr(lang, "merge_tab_translate")),
-            ):
-                if tk != "import":
+                ("promote", f"{tr(lang, 'merge_tab_promote')} ({self._prom_count})" if self._prom_count else tr(lang, "merge_tab_promote")),
+            )
+            for idx_t, (tk, tlbl) in enumerate(tabs):
+                if idx_t > 0:
                     imgui.same_line(0.0, 8.0)
                 if self._tab == tk:
                     with accent_button(th):
@@ -813,13 +846,17 @@ class MergeTranslateModal:
                         self._tab = tk
                         if tk == "translate":
                             self._refresh_missing()
+                        elif tk == "promote":
+                            self._refresh_promote()
             imgui.separator()
 
             body_h = max(200.0, imgui.get_content_region_avail().y - 38.0)
             if self._tab == "import":
                 self._render_import_tab(th, lang, body_h)
-            else:
+            elif self._tab == "translate":
                 self._render_translate_tab(th, lang, body_h)
+            else:
+                self._render_promote_tab(th, lang, body_h)
 
             imgui.separator()
             if imgui.button(tr(lang, "btn_close")):
@@ -852,6 +889,9 @@ class MergeTranslateModal:
                 self._run_preview()
 
             _, self._merge_cat = imgui.checkbox(tr(lang, "merge_target_cat"), self._merge_cat)
+            if self._merge_cat:
+                imgui.same_line(0.0, 14.0)
+                _, self._merge_to_sys = imgui.checkbox(tr(lang, "merge_target_sys"), self._merge_to_sys)
             _, self._sync_db = imgui.checkbox(tr(lang, "merge_target_db"), self._sync_db)
 
             if self._preview:
@@ -916,9 +956,15 @@ class MergeTranslateModal:
             self.app.toast("Select at least 1 item", "warn")
             return
         modes = ("fill_missing", "prefer_incoming", "new_only")
+        tgt = "system" if self._merge_to_sys else "user"
         try:
             res = self.app.backend.apply_merge_json(
-                self._raw_text, modes[self._mode_idx], list(self._selected), self._merge_cat, self._sync_db
+                self._raw_text,
+                modes[self._mode_idx],
+                list(self._selected),
+                self._merge_cat,
+                self._sync_db,
+                target_catalog=tgt,
             )
             self.app.toast(
                 tr(
@@ -932,9 +978,114 @@ class MergeTranslateModal:
             )
             self._run_preview()
             self._refresh_missing()
+            self._refresh_promote()
             if res.get("needs_translation_keys"):
                 self.app.toast(tr(lang, "merge_need_tr_hint", n=len(res["needs_translation_keys"])), "info")
                 self._tab = "translate"
+        except Exception as e:
+            self.app.toast(str(e), "err")
+
+    def _render_promote_tab(self, th, lang: str, body_h: float) -> None:
+        if imgui.begin_child("##mt_prom_body", ImVec2(0.0, body_h)):
+            imgui.push_style_color(imgui.Col_.text, th.text_muted)
+            imgui.text_wrapped(tr(lang, "promote_desc"))
+            imgui.pop_style_color()
+            imgui.spacing()
+
+            if compact_button(tr(lang, "promote_refresh_btn"), height=26.0):
+                self._refresh_promote()
+            imgui.same_line(0.0, 12.0)
+            imgui.set_next_item_width(340.0)
+            m_ch, self._prom_mode_idx = imgui.combo(
+                tr(lang, "merge_mode_label"),
+                self._prom_mode_idx,
+                [tr(lang, "merge_mode_fill"), tr(lang, "merge_mode_incoming"), tr(lang, "merge_mode_new")],
+            )
+            if m_ch:
+                self._refresh_promote()
+
+            _, self._prom_clear_merged = imgui.checkbox(tr(lang, "promote_clear_merged"), self._prom_clear_merged)
+            imgui.spacing()
+
+            prev = self._prom_preview
+            if not prev or not prev.get("items"):
+                imgui.text_colored(th.text_muted, tr(lang, "promote_empty"))
+            else:
+                c = prev["counts"]
+                summary = tr(
+                    lang,
+                    "promote_summary_fmt",
+                    total=prev["total_user"],
+                    nNew=c["new"],
+                    nUpd=c["update"],
+                    nSame=c["unchanged"],
+                    nTr=c["needs_translation"],
+                )
+                imgui.text_colored(th.accent, summary)
+                if compact_button(tr(lang, "merge_select_changed"), height=26.0):
+                    self._prom_selected = {
+                        it["incoming_key"] for it in prev["items"] if it["status"] in ("new", "update")
+                    }
+                imgui.same_line(0.0, 6.0)
+                if compact_button(tr(lang, "merge_select_none"), height=26.0):
+                    self._prom_selected.clear()
+                imgui.same_line(0.0, 14.0)
+                with success_button(th):
+                    if compact_button(tr(lang, "promote_btn_apply"), height=26.0):
+                        self._apply_promote(lang)
+
+                imgui.spacing()
+                order = {"new": 0, "update": 1, "unchanged": 2}
+                items = sorted(prev["items"], key=lambda x: (order.get(x["status"], 9), x["name"].lower()))
+                if imgui.begin_child("##mt_prom_items", ImVec2(0.0, max(160.0, imgui.get_content_region_avail().y - 4.0)), imgui.ChildFlags_.borders):
+                    for it in items:
+                        k = it["incoming_key"]
+                        chk = k in self._prom_selected
+                        changed, chk = imgui.checkbox(f"##pchk_{k}", chk)
+                        if changed:
+                            if chk:
+                                self._prom_selected.add(k)
+                            else:
+                                self._prom_selected.discard(k)
+                        imgui.same_line(0.0, 8.0)
+                        st = it["status"]
+                        st_tone = "ok" if st == "new" else ("info" if st == "update" else "muted")
+                        StatusBadge(tr(lang, f"merge_status_{st}"), tone=st_tone, show_dot=False).render()
+                        imgui.same_line(0.0, 6.0)
+                        imgui.text_unformatted(f"{it['name']} ({k})")
+                        if it.get("missing_langs"):
+                            imgui.same_line(0.0, 6.0)
+                            imgui.text_colored(th.amber, f"[{tr(lang, 'merge_badge_untrans')}]")
+                        if it.get("changed_fields") and st == "update":
+                            imgui.same_line(0.0, 8.0)
+                            flds = ", ".join(it["changed_fields"][:5])
+                            imgui.text_colored(th.text_muted, f"[{flds}]")
+                imgui.end_child()
+        imgui.end_child()
+
+    def _apply_promote(self, lang: str) -> None:
+        if not self._prom_selected:
+            self.app.toast("Select at least 1 item", "warn")
+            return
+        modes = ("fill_missing", "prefer_incoming", "new_only")
+        try:
+            res = self.app.backend.apply_user_to_system(
+                mode=modes[self._prom_mode_idx],
+                selected_keys=list(self._prom_selected),
+                clear_merged=self._prom_clear_merged,
+            )
+            self.app.toast(
+                tr(
+                    lang,
+                    "promote_done_toast",
+                    added=len(res["added_to_system"]),
+                    upd=len(res["updated_in_system"]),
+                    rem=res["remaining_user_count"],
+                ),
+                "ok",
+            )
+            self._refresh_promote()
+            self._refresh_missing()
         except Exception as e:
             self.app.toast(str(e), "err")
 
@@ -984,6 +1135,7 @@ class MergeTranslateModal:
                 with self.app.fonts.use_mono():
                     _, self._tr_reply = imgui.input_text_multiline("##tr_reply_in", self._tr_reply, ImVec2(-1.0, 130.0))
 
+                _, self._tr_to_sys = imgui.checkbox(tr(lang, "merge_target_sys"), self._tr_to_sys)
                 if imgui.button(tr(lang, "tr_paste_clip")):
                     clip = imgui.get_clipboard_text() or ""
                     if clip:
@@ -1009,7 +1161,8 @@ class MergeTranslateModal:
             self._tr_preview_err = "Empty JSON"
             return
         try:
-            res = self.app.backend.import_batch_tr(self._tr_reply, preview_only=preview_only)
+            tgt = "system" if self._tr_to_sys else "user"
+            res = self.app.backend.import_batch_tr(self._tr_reply, preview_only=preview_only, target_catalog=tgt)
             if preview_only:
                 keys_s = ", ".join(e["key"] for e in res["entries"][:8])
                 self._tr_preview_msg = f"{tr(lang, 'tr_preview_ok', count=res['matched_count'])} [{keys_s}]"
@@ -1017,6 +1170,7 @@ class MergeTranslateModal:
                 self._tr_reply = ""
                 self.app.toast(tr(lang, "tr_import_done", count=res["matched_count"], rem=res["remaining_missing"]), "ok")
                 self._refresh_missing()
+                self._refresh_promote()
         except Exception as e:
             self._tr_preview_err = str(e)
 

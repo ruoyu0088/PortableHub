@@ -1,25 +1,73 @@
 """
 PortableHub - Windows 快捷方式 (.lnk) 批量生成与同步引擎
 使用纯 Unicode 的 Windows COM IShellLinkW + IPersistFile 接口（不受系统 ANSI/日文区域设置影响），
-将便携应用的主启动程序统一在 C:\\portable_apps\\shortcuts\\ 中生成标准 .lnk 快捷方式，
+按当前界面语言 (zh / en / ja) 将便携应用的主启动程序统一在 <apps_root>\\shortcuts\\ 中生成标准 .lnk 快捷方式，
 供 Flow Launcher / Everything / 开始菜单快速索引与一键启动。
 """
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List
 
 import pythoncom
 from win32com.shell import shell
 
 from .catalog_data import get_cli_only_folders
-from .scanner import APPS_ROOT
+from .scanner import APPS_ROOT, BASE_DIR, STATIC_DIR
 
 SHORTCUTS_DIR = APPS_ROOT / "shortcuts"
 
+_SUPPORTED_LANGS = ("zh", "en", "ja")
 
-def _safe_shortcut_name(app: Dict[str, Any]) -> str:
-    """Create a clean, concise, Flow-Launcher-friendly .lnk filename."""
-    name = (app.get("name") or app.get("folder") or "App").strip()
+_SELF_SHORTCUT_DESC = {
+    "zh": "PortableHub - 本机免安装便携应用程序管理指挥台",
+    "en": "PortableHub - Local Command Center for Windows Portable Apps",
+    "ja": "PortableHub - Windows ポータブルアプリ管理コマンドセンター",
+}
+
+_ERR_NO_EXE = {
+    "zh": "该应用没有配置有效的可执行文件",
+    "en": "No valid executable configured for this application",
+    "ja": "有効な実行ファイルが設定されていません",
+}
+
+_SKIP_NO_EXE = {
+    "zh": "无可执行文件",
+    "en": "No executable",
+    "ja": "実行ファイルなし",
+}
+
+_SKIP_CLI = {
+    "zh": "纯命令行工具(已跳过)",
+    "en": "CLI tool (skipped)",
+    "ja": "CLIツール（スキップ）",
+}
+
+
+def _norm_lang(lang: str) -> str:
+    lg = (lang or "zh").strip().lower()
+    return lg if lg in _SUPPORTED_LANGS else "zh"
+
+
+def _localized_app_name(app: Dict[str, Any], lang: str = "zh") -> str:
+    lg = _norm_lang(lang)
+    i18n = app.get("i18n") if isinstance(app.get("i18n"), dict) else {}
+    blk = i18n.get(lg) if isinstance(i18n.get(lg), dict) else {}
+    return str(blk.get("name") or app.get("name") or app.get("folder") or "App").strip()
+
+
+def _localized_app_subtitle(app: Dict[str, Any], lang: str = "zh") -> str:
+    lg = _norm_lang(lang)
+    i18n = app.get("i18n") if isinstance(app.get("i18n"), dict) else {}
+    blk = i18n.get(lg) if isinstance(i18n.get(lg), dict) else {}
+    val = blk.get("subtitle")
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return str(app.get("subtitle") or "").strip()
+
+
+def _safe_shortcut_name(app: Dict[str, Any], lang: str = "zh") -> str:
+    """Create a clean, concise, Flow-Launcher-friendly .lnk filename using the current language."""
+    name = _localized_app_name(app, lang)
     # Keep concise primary name before parentheticals (full name & subtitle go into Description)
     if "(" in name:
         base = name.split("(", 1)[0].strip()
@@ -95,11 +143,23 @@ def _write_lnk(
     pf.Save(str(lnk_path), 0)
 
 
-def create_shortcut_for_app(app: Dict[str, Any]) -> Dict[str, Any]:
-    """Create or update a single app's .lnk shortcut in C:\\portable_apps\\shortcuts\\."""
+def _resolve_lnk_path(existing: Dict[str, Path], norm_t: str, desired_name: str) -> tuple[Path, bool, Path | None]:
+    """Return (target_lnk_path, existed, old_path_to_remove_if_renamed)."""
+    desired_path = SHORTCUTS_DIR / f"{desired_name}.lnk"
+    if norm_t in existing:
+        old_path = existing[norm_t]
+        if old_path.name.lower() != desired_path.name.lower():
+            return desired_path, True, old_path
+        return old_path, True, None
+    return desired_path, False, None
+
+
+def create_shortcut_for_app(app: Dict[str, Any], lang: str = "zh") -> Dict[str, Any]:
+    """Create or update a single app's .lnk shortcut in <apps_root>\\shortcuts\\ using `lang`."""
+    lg = _norm_lang(lang)
     exe_str = app.get("exe_path") or ""
     if not exe_str or not Path(exe_str).is_file():
-        raise ValueError("该应用没有配置有效的可执行文件")
+        raise ValueError(_ERR_NO_EXE[lg])
 
     SHORTCUTS_DIR.mkdir(parents=True, exist_ok=True)
     target = Path(exe_str).resolve()
@@ -108,32 +168,42 @@ def create_shortcut_for_app(app: Dict[str, Any]) -> Dict[str, Any]:
     try:
         existing = _scan_existing_targets()
         norm_t = _norm_path(str(target))
-        existed = norm_t in existing
-        lnk_path = existing[norm_t] if existed else (SHORTCUTS_DIR / f"{_safe_shortcut_name(app)}.lnk")
+        desired_name = _safe_shortcut_name(app, lg)
+        lnk_path, existed, old_path = _resolve_lnk_path(existing, norm_t, desired_name)
 
-        desc = f"{app.get('name', '')} - {app.get('subtitle', '')}".strip(" -")
+        loc_name = _localized_app_name(app, lg)
+        loc_sub = _localized_app_subtitle(app, lg)
+        desc = f"{loc_name} - {loc_sub}".strip(" -")
         _write_lnk(
             lnk_path=lnk_path,
             target_path=target,
             working_dir=target.parent,
             description=desc,
         )
+        if old_path and old_path.is_file() and old_path.resolve() != lnk_path.resolve():
+            try:
+                old_path.unlink()
+            except OSError:
+                pass
         return {
             "ok": True,
             "action": "updated" if existed else "created",
+            "lang": lg,
             "shortcut_path": str(lnk_path),
             "shortcut_name": lnk_path.name,
+            "description": desc,
             "target": str(target),
         }
     finally:
         pythoncom.CoUninitialize()
 
 
-def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) -> Dict[str, Any]:
+def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False, lang: str = "zh") -> Dict[str, Any]:
     """
-    Create or update .lnk shortcuts for all launchable apps in C:\\portable_apps\\shortcuts\\,
-    plus a shortcut for PortableHub itself.
+    Create or update .lnk shortcuts for all launchable apps in <apps_root>\\shortcuts\\
+    using the active UI language (`lang`), plus a shortcut for PortableHub itself.
     """
+    lg = _norm_lang(lang)
     SHORTCUTS_DIR.mkdir(parents=True, exist_ok=True)
     created: List[str] = []
     updated: List[str] = []
@@ -146,19 +216,21 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
 
         for app in apps:
             folder = app.get("folder", "")
+            loc_name = _localized_app_name(app, lg)
             exe_str = app.get("exe_path") or ""
             if not exe_str or not Path(exe_str).is_file():
-                skipped.append({"name": app.get("name", folder), "reason": "无可执行文件"})
+                skipped.append({"name": loc_name, "reason": _SKIP_NO_EXE[lg]})
                 continue
             if not include_cli and (folder in cli_only_folders or app.get("is_cli_tool") or app.get("source_container") == "bin"):
-                skipped.append({"name": app.get("name", folder), "reason": "纯命令行工具(已跳过)"})
+                skipped.append({"name": loc_name, "reason": _SKIP_CLI[lg]})
                 continue
 
             target = Path(exe_str).resolve()
             norm_t = _norm_path(str(target))
-            existed = norm_t in existing
-            lnk_path = existing[norm_t] if existed else (SHORTCUTS_DIR / f"{_safe_shortcut_name(app)}.lnk")
-            desc = f"{app.get('name', '')} - {app.get('subtitle', '')}".strip(" -")
+            desired_name = _safe_shortcut_name(app, lg)
+            lnk_path, existed, old_path = _resolve_lnk_path(existing, norm_t, desired_name)
+            loc_sub = _localized_app_subtitle(app, lg)
+            desc = f"{loc_name} - {loc_sub}".strip(" -")
 
             try:
                 _write_lnk(
@@ -167,28 +239,36 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
                     working_dir=target.parent,
                     description=desc,
                 )
+                if old_path and old_path.is_file() and old_path.resolve() != lnk_path.resolve():
+                    try:
+                        old_path.unlink()
+                    except OSError:
+                        pass
                 existing[norm_t] = lnk_path
                 if existed:
                     updated.append(lnk_path.name)
                 else:
                     created.append(lnk_path.name)
             except Exception as e:
-                skipped.append({"name": app.get("name", folder), "reason": str(e)})
+                skipped.append({"name": loc_name, "reason": str(e)})
 
         # Also create/update a shortcut for PortableHub launcher itself
-        launcher_bat = APPS_ROOT / "启动软件管理器.bat"
+        desktop_bat = BASE_DIR / "start_desktop.bat"
+        legacy_bat = APPS_ROOT / "启动软件管理器.bat"
+        launcher_bat = desktop_bat if desktop_bat.is_file() else legacy_bat
         if launcher_bat.is_file():
             norm_b = _norm_path(str(launcher_bat))
             existed = norm_b in existing
             lnk_path = existing[norm_b] if existed else (SHORTCUTS_DIR / "PortableHub.lnk")
+            ico_file = STATIC_DIR / "portablehub_icon.ico"
             try:
                 _write_lnk(
                     lnk_path=lnk_path,
                     target_path=launcher_bat,
-                    working_dir=APPS_ROOT,
-                    description="PortableHub - 本机免安装便携应用程序管理指挥台",
-                    icon_path=r"%SystemRoot%\System32\shell32.dll",
-                    icon_index=13,
+                    working_dir=launcher_bat.parent,
+                    description=_SELF_SHORTCUT_DESC[lg],
+                    icon_path=str(ico_file) if ico_file.is_file() else r"%SystemRoot%\System32\shell32.dll",
+                    icon_index=0 if ico_file.is_file() else 13,
                 )
                 if existed:
                     updated.append(lnk_path.name)
@@ -199,6 +279,7 @@ def create_all_shortcuts(apps: List[Dict[str, Any]], include_cli: bool = False) 
 
         return {
             "ok": True,
+            "lang": lg,
             "shortcuts_dir": str(SHORTCUTS_DIR),
             "created_count": len(created),
             "updated_count": len(updated),

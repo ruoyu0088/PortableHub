@@ -400,7 +400,7 @@ class PortableHubDesktopApp(DesktopApp):
                 IconButton(
                     "##tb_lnk",
                     draw_link_icon,
-                    self.backend.create_all_shortcuts_async,
+                    lambda: self.backend.create_all_shortcuts_async(self._lang),
                     tooltip=lambda: tr(self._lang, "btn_shortcuts_title"),
                 ),
                 IconButton(

@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .ai_helper import _extract_lang_block, _parse_features, _parse_tags, _try_parse_json
-from .catalog_data import CATALOG_PATH, get_catalog
+from .catalog_data import (
+    CATALOG_PATH,
+    USER_CATALOG_PATH,
+    get_catalog,
+    get_system_catalog,
+    get_user_catalog,
+    save_user_catalog,
+)
 from .scanner import DATA_DIR, DB_PATH, load_saved_db, normalize_token, save_db
 
 BACKUPS_DIR = DATA_DIR / "backups"
@@ -369,25 +376,64 @@ def _backup_file(path: Path, tag: str) -> Optional[Path]:
     return dst
 
 
+def _build_new_catalog_record(inc_key: str, inc: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": inc.get("name", inc_key),
+        "subtitle": inc.get("subtitle", ""),
+        "category": inc.get("category", "system"),
+        "tags": inc.get("tags", []),
+        "exe": inc.get("exe", ""),
+        "homepage": inc.get("homepage", ""),
+        "repo_url": inc.get("repo_url", ""),
+        "github_repo": inc.get("github_repo", ""),
+        "update_source": inc.get("update_source", "github_release" if inc.get("github_repo") else "none"),
+        "update_url": inc.get("update_url", ""),
+        "update_regex": inc.get("update_regex", ""),
+        "license": inc.get("license", "Unknown"),
+        "tech_stack": inc.get("tech_stack", "Windows Portable"),
+        "accent": inc.get("accent", "#00f0ff"),
+        "summary": inc.get("summary", ""),
+        "description": inc.get("description", ""),
+        "features": inc.get("features", []),
+        "use_cases": inc.get("use_cases", ""),
+        "screenshots": inc.get("screenshots", []),
+        "i18n": inc.get("i18n", {}),
+    }
+
+
 def apply_merge(
     raw_text: str,
     mode: str = "fill_missing",
     selected_keys: Optional[List[str]] = None,
     merge_to_catalog: bool = True,
     sync_to_local_db: bool = True,
+    target_catalog: str = "user",
 ) -> Dict[str, Any]:
-    """Execute the JSON merge with automatic backups and return detailed stats + untranslated keys."""
+    """Execute the JSON merge with automatic backups and return detailed stats + untranslated keys.
+
+    target_catalog:
+      - "user" (default): write to gitignored data/user_catalog.json (keeps Git clean!)
+      - "system": write directly to Git-tracked config/catalog.json
+    """
     if mode not in ("fill_missing", "prefer_incoming", "new_only"):
         mode = "fill_missing"
+    if target_catalog not in ("user", "system"):
+        target_catalog = "user"
 
     fmt, incoming = parse_incoming_json(raw_text)
     allowed = set(selected_keys) if selected_keys is not None else set(incoming.keys())
 
-    cat: Dict[str, Dict[str, Any]] = json.loads(CATALOG_PATH.read_text(encoding="utf-8")) if CATALOG_PATH.is_file() else {}
+    # Effective view for matching/diffing; target file is either user_catalog.json or system catalog.json
+    effective_cat = get_catalog()
+    target_path = USER_CATALOG_PATH if target_catalog == "user" else CATALOG_PATH
+    target_cat: Dict[str, Dict[str, Any]] = (
+        json.loads(target_path.read_text(encoding="utf-8")) if target_path.is_file() else {}
+    )
     db = load_saved_db()
     db_apps: Dict[str, Dict[str, Any]] = db.get("apps", {})
 
-    cat_idx = _build_lookup_index(cat)
+    eff_idx = _build_lookup_index(effective_cat)
+    target_idx = _build_lookup_index(target_cat)
     db_idx = _build_lookup_index(db_apps)
 
     added_keys: List[str] = []
@@ -396,7 +442,7 @@ def apply_merge(
     needs_translation_keys: List[str] = []
 
     if merge_to_catalog:
-        _backup_file(CATALOG_PATH, "before_merge")
+        _backup_file(target_path, "before_merge")
     if sync_to_local_db:
         _backup_file(DB_PATH, "before_merge")
 
@@ -404,44 +450,31 @@ def apply_merge(
         if inc_key not in allowed:
             continue
 
-        cat_match = _find_matching_key(inc_key, inc, cat, cat_idx)
-        target_key = cat_match or inc_key
+        eff_match = _find_matching_key(inc_key, inc, effective_cat, eff_idx)
+        target_match = _find_matching_key(inc_key, inc, target_cat, target_idx)
+        target_key = target_match or eff_match or inc_key
 
         if merge_to_catalog:
-            if cat_match is None:
-                # Add brand-new app into catalog.json
-                new_rec: Dict[str, Any] = {
-                    "name": inc.get("name", inc_key),
-                    "subtitle": inc.get("subtitle", ""),
-                    "category": inc.get("category", "system"),
-                    "tags": inc.get("tags", []),
-                    "exe": inc.get("exe", ""),
-                    "homepage": inc.get("homepage", ""),
-                    "repo_url": inc.get("repo_url", ""),
-                    "github_repo": inc.get("github_repo", ""),
-                    "update_source": inc.get("update_source", "github_release" if inc.get("github_repo") else "none"),
-                    "update_url": inc.get("update_url", ""),
-                    "update_regex": inc.get("update_regex", ""),
-                    "license": inc.get("license", "Unknown"),
-                    "tech_stack": inc.get("tech_stack", "Windows Portable"),
-                    "accent": inc.get("accent", "#00f0ff"),
-                    "summary": inc.get("summary", ""),
-                    "description": inc.get("description", ""),
-                    "features": inc.get("features", []),
-                    "use_cases": inc.get("use_cases", ""),
-                    "screenshots": inc.get("screenshots", []),
-                    "i18n": inc.get("i18n", {}),
-                }
-                cat[target_key] = new_rec
+            if eff_match is None and target_match is None:
+                new_rec = _build_new_catalog_record(inc_key, inc)
+                target_cat[target_key] = new_rec
                 added_keys.append(target_key)
                 if _entry_missing_langs(new_rec):
                     needs_translation_keys.append(target_key)
             else:
-                changes = _compute_field_changes(cat[cat_match], inc, mode)
+                base_entry = target_cat[target_match] if target_match is not None else effective_cat[eff_match]
+                changes = _compute_field_changes(base_entry, inc, mode)
                 if changes:
-                    cat[cat_match].update(changes)
-                    updated_cat_keys.append(cat_match)
-                if _entry_missing_langs(cat[cat_match]) and target_key not in needs_translation_keys:
+                    if target_match is not None:
+                        target_cat[target_match].update(changes)
+                    else:
+                        # Store merged user override cleanly in user_catalog.json
+                        merged_rec = dict(base_entry)
+                        merged_rec.update(changes)
+                        target_cat[target_key] = merged_rec
+                    updated_cat_keys.append(target_key)
+                final_entry = target_cat.get(target_key) or base_entry
+                if _entry_missing_langs(final_entry) and target_key not in needs_translation_keys:
                     needs_translation_keys.append(target_key)
 
         if sync_to_local_db:
@@ -462,17 +495,169 @@ def apply_merge(
                     needs_translation_keys.append(db_match)
 
     if merge_to_catalog and (added_keys or updated_cat_keys):
-        cat_sorted = {k: cat[k] for k in sorted(cat.keys())}
-        CATALOG_PATH.write_text(json.dumps(cat_sorted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if target_catalog == "user":
+            save_user_catalog(target_cat)
+        else:
+            cat_sorted = {k: target_cat[k] for k in sorted(target_cat.keys(), key=lambda s: s.lower())}
+            CATALOG_PATH.write_text(json.dumps(cat_sorted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if sync_to_local_db and updated_db_keys:
         save_db(db)
 
     return {
         "detected_format": fmt,
+        "target_catalog": target_catalog,
         "added_to_catalog": added_keys,
         "updated_in_catalog": updated_cat_keys,
         "updated_in_local_db": updated_db_keys,
+        "needs_translation_keys": sorted(set(needs_translation_keys)),
+    }
+
+
+def preview_user_to_system_merge(mode: str = "prefer_incoming") -> Dict[str, Any]:
+    """Compare gitignored data/user_catalog.json against Git-tracked config/catalog.json."""
+    if mode not in ("fill_missing", "prefer_incoming", "new_only"):
+        mode = "prefer_incoming"
+
+    user_raw = get_user_catalog()
+    sys_cat = get_system_catalog()
+    sys_idx = _build_lookup_index(sys_cat)
+
+    items: List[Dict[str, Any]] = []
+    counts = {"new": 0, "update": 0, "unchanged": 0, "needs_translation": 0}
+
+    for ukey in sorted(user_raw.keys(), key=lambda s: s.lower()):
+        raw_entry = user_raw[ukey]
+        if not isinstance(raw_entry, dict):
+            continue
+        inc = _normalize_incoming_entry(ukey, raw_entry)
+        sys_match = _find_matching_key(ukey, inc, sys_cat, sys_idx)
+
+        missing_langs = _entry_missing_langs(inc)
+        if sys_match is None:
+            status = "new"
+            changed_fields = [k for k in inc.keys() if not k.startswith("_")]
+            counts["new"] += 1
+            needs_tr = bool(missing_langs)
+        else:
+            changes = _compute_field_changes(sys_cat[sys_match], inc, mode)
+            changed_fields = sorted(changes.keys())
+            if changes:
+                status = "update"
+                counts["update"] += 1
+            else:
+                status = "unchanged"
+                counts["unchanged"] += 1
+            sim = {**sys_cat[sys_match], **changes}
+            missing_langs = _entry_missing_langs(sim)
+            needs_tr = bool(missing_langs)
+
+        if needs_tr and status in ("new", "update"):
+            counts["needs_translation"] += 1
+
+        items.append(
+            {
+                "incoming_key": ukey,
+                "target_key": sys_match or ukey,
+                "name": inc.get("name", ukey),
+                "subtitle": inc.get("subtitle", ""),
+                "category": inc.get("category", "system"),
+                "status": status,
+                "changed_fields": changed_fields,
+                "missing_langs": missing_langs,
+            }
+        )
+
+    return {
+        "mode": mode,
+        "user_path": "data/user_catalog.json",
+        "system_path": "config/catalog.json",
+        "total_user": len(items),
+        "counts": counts,
+        "items": items,
+    }
+
+
+def apply_user_to_system_merge(
+    mode: str = "prefer_incoming",
+    selected_keys: Optional[List[str]] = None,
+    clear_merged: bool = True,
+) -> Dict[str, Any]:
+    """Promote selected user-added/edited entries from data/user_catalog.json into Git-tracked config/catalog.json."""
+    if mode not in ("fill_missing", "prefer_incoming", "new_only"):
+        mode = "prefer_incoming"
+
+    user_cat: Dict[str, Dict[str, Any]] = (
+        json.loads(USER_CATALOG_PATH.read_text(encoding="utf-8")) if USER_CATALOG_PATH.is_file() else {}
+    )
+    if not user_cat:
+        return {
+            "added_to_system": [],
+            "updated_in_system": [],
+            "removed_from_user": [],
+            "remaining_user_count": 0,
+            "needs_translation_keys": [],
+        }
+
+    allowed = set(selected_keys) if selected_keys is not None else set(user_cat.keys())
+    sys_cat: Dict[str, Dict[str, Any]] = (
+        json.loads(CATALOG_PATH.read_text(encoding="utf-8")) if CATALOG_PATH.is_file() else {}
+    )
+    sys_idx = _build_lookup_index(sys_cat)
+
+    _backup_file(CATALOG_PATH, "before_promote")
+    _backup_file(USER_CATALOG_PATH, "before_promote")
+
+    added_to_system: List[str] = []
+    updated_in_system: List[str] = []
+    removed_from_user: List[str] = []
+    needs_translation_keys: List[str] = []
+
+    for ukey in list(user_cat.keys()):
+        if ukey not in allowed:
+            continue
+        raw_entry = user_cat[ukey]
+        if not isinstance(raw_entry, dict):
+            continue
+        inc = _normalize_incoming_entry(ukey, raw_entry)
+        sys_match = _find_matching_key(ukey, inc, sys_cat, sys_idx)
+
+        promoted = False
+        if sys_match is None:
+            new_rec = _build_new_catalog_record(ukey, inc)
+            sys_cat[ukey] = new_rec
+            added_to_system.append(ukey)
+            promoted = True
+            if _entry_missing_langs(new_rec):
+                needs_translation_keys.append(ukey)
+        else:
+            changes = _compute_field_changes(sys_cat[sys_match], inc, mode)
+            if changes:
+                sys_cat[sys_match].update(changes)
+                updated_in_system.append(sys_match)
+                promoted = True
+            else:
+                # Already identical to system catalog -> safe to clean up if clear_merged
+                promoted = True
+            if _entry_missing_langs(sys_cat[sys_match]) and sys_match not in needs_translation_keys:
+                needs_translation_keys.append(sys_match)
+
+        if clear_merged and promoted:
+            user_cat.pop(ukey, None)
+            removed_from_user.append(ukey)
+
+    if added_to_system or updated_in_system:
+        sys_sorted = {k: sys_cat[k] for k in sorted(sys_cat.keys(), key=lambda s: s.lower())}
+        CATALOG_PATH.write_text(json.dumps(sys_sorted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if removed_from_user:
+        save_user_catalog(user_cat)
+
+    return {
+        "added_to_system": added_to_system,
+        "updated_in_system": updated_in_system,
+        "removed_from_user": removed_from_user,
+        "remaining_user_count": len(user_cat),
         "needs_translation_keys": sorted(set(needs_translation_keys)),
     }
 
@@ -629,11 +814,17 @@ def build_batch_translation_prompt(
     }
 
 
-def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict[str, Any]:
+def import_batch_translations(
+    raw_text: str,
+    preview_only: bool = False,
+    target_catalog: str = "user",
+) -> Dict[str, Any]:
     """
     Parse AI's batch translation JSON reply and write `en` / `ja` (and optional `zh`)
-    into BOTH config/catalog.json and matching entries in data/apps_db.json.
+    into target catalog (default: gitignored data/user_catalog.json) and matching entries in data/apps_db.json.
     """
+    if target_catalog not in ("user", "system"):
+        target_catalog = "user"
     data = _try_parse_json(raw_text)
     # Unwrap optional outer wrapper like {"translations": {...}} or {"apps": {...}}
     if len(data) == 1:
@@ -642,11 +833,16 @@ def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict
             if not any(k in ("en", "ja", "zh") for k in only_val.keys()):
                 data = only_val
 
-    cat: Dict[str, Dict[str, Any]] = json.loads(CATALOG_PATH.read_text(encoding="utf-8")) if CATALOG_PATH.is_file() else {}
+    eff_cat = get_catalog()
+    target_path = USER_CATALOG_PATH if target_catalog == "user" else CATALOG_PATH
+    target_cat: Dict[str, Dict[str, Any]] = (
+        json.loads(target_path.read_text(encoding="utf-8")) if target_path.is_file() else {}
+    )
     db = load_saved_db()
     db_apps: Dict[str, Dict[str, Any]] = db.get("apps", {})
 
-    cat_lower = {k.lower(): k for k in cat.keys()}
+    eff_lower = {k.lower(): k for k in eff_cat.keys()}
+    target_lower = {k.lower(): k for k in target_cat.keys()}
     db_lower = {k.lower(): k for k in db_apps.keys()}
 
     parsed_entries: List[Dict[str, Any]] = []
@@ -655,7 +851,7 @@ def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict
     updated_db: List[str] = []
 
     if not preview_only:
-        _backup_file(CATALOG_PATH, "before_i18n")
+        _backup_file(target_path, "before_i18n")
         _backup_file(DB_PATH, "before_i18n")
 
     for raw_k, raw_v in data.items():
@@ -673,15 +869,17 @@ def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict
             warnings.append(f"条目 `{raw_k}` 未包含合法的 en / ja 翻译字段，已跳过")
             continue
 
-        cat_k = raw_k if raw_k in cat else cat_lower.get(raw_k.lower())
+        cat_k = raw_k if raw_k in eff_cat else eff_lower.get(raw_k.lower())
+        tgt_k = raw_k if raw_k in target_cat else target_lower.get(raw_k.lower())
         db_k = raw_k if raw_k in db_apps else db_lower.get(raw_k.lower())
-        if not cat_k and not db_k:
+        if not cat_k and not tgt_k and not db_k:
             warnings.append(f"未在本机 catalog 或数据库中找到 `{raw_k}`，已跳过")
             continue
 
+        write_k = tgt_k or cat_k or db_k
         parsed_entries.append(
             {
-                "key": cat_k or db_k,
+                "key": write_k,
                 "langs": sorted(lang_blocks.keys()),
                 "en_subtitle": (lang_blocks.get("en") or {}).get("subtitle", ""),
                 "ja_subtitle": (lang_blocks.get("ja") or {}).get("subtitle", ""),
@@ -691,17 +889,20 @@ def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict
         if preview_only:
             continue
 
-        if cat_k:
-            cur_i18n = cat[cat_k].setdefault("i18n", {})
+        if write_k:
+            if write_k not in target_cat:
+                base_src = eff_cat.get(cat_k) if cat_k else (db_apps.get(db_k) if db_k else {})
+                target_cat[write_k] = _normalize_incoming_entry(write_k, base_src or {})
+            cur_i18n = target_cat[write_k].setdefault("i18n", {})
             if not isinstance(cur_i18n, dict):
                 cur_i18n = {}
-                cat[cat_k]["i18n"] = cur_i18n
+                target_cat[write_k]["i18n"] = cur_i18n
             for lg, blk in lang_blocks.items():
                 cur_i18n[lg] = {**(cur_i18n.get(lg) or {}), **blk}
             if "zh" in lang_blocks:
                 for fk, fv in lang_blocks["zh"].items():
-                    cat[cat_k][fk] = fv
-            updated_cat.append(cat_k)
+                    target_cat[write_k][fk] = fv
+            updated_cat.append(write_k)
 
         if db_k:
             cur_i18n = db_apps[db_k].setdefault("i18n", {})
@@ -720,13 +921,17 @@ def import_batch_translations(raw_text: str, preview_only: bool = False) -> Dict
 
     if not preview_only:
         if updated_cat:
-            cat_sorted = {k: cat[k] for k in sorted(cat.keys())}
-            CATALOG_PATH.write_text(json.dumps(cat_sorted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            if target_catalog == "user":
+                save_user_catalog(target_cat)
+            else:
+                cat_sorted = {k: target_cat[k] for k in sorted(target_cat.keys(), key=lambda s: s.lower())}
+                CATALOG_PATH.write_text(json.dumps(cat_sorted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if updated_db:
             save_db(db)
 
     return {
         "preview_only": preview_only,
+        "target_catalog": target_catalog,
         "matched_count": len(parsed_entries),
         "entries": parsed_entries,
         "updated_catalog": updated_cat,

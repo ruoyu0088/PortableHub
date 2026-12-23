@@ -435,10 +435,14 @@
       </div>
 
       <div class="merge-tabs">
-        <button type="button" class="merge-tab active" id="mergeTabBtnImport" onclick="switchMergeTab('import')" data-i18n="merge_tab_import">1. 导入并合并 JSON</button>
+        <button type="button" class="merge-tab active" id="mergeTabBtnImport" onclick="switchMergeTab('import')" data-i18n="merge_tab_import">1. 导入外部 JSON</button>
         <button type="button" class="merge-tab" id="mergeTabBtnTranslate" onclick="switchMergeTab('translate')">
           <span data-i18n="merge_tab_translate">2. AI 批量多语言翻译</span>
           <span class="merge-tab-count hidden" id="mergeMissingBadge">0</span>
+        </button>
+        <button type="button" class="merge-tab" id="mergeTabBtnPromote" onclick="switchMergeTab('promote')">
+          <span data-i18n="merge_tab_promote">3. 用户→系统合并 (Git)</span>
+          <span class="merge-tab-count hidden" id="mergePromoteBadge">0</span>
         </button>
       </div>
 
@@ -463,7 +467,11 @@
           <div class="merge-target-checks">
             <label class="cyber-check">
               <input type="checkbox" id="mergeTargetCatalog" checked />
-              <span data-i18n="merge_target_cat">写入共享知识库 config/catalog.json（推荐：所有电脑共享）</span>
+              <span data-i18n="merge_target_cat">写入用户知识库 data/user_catalog.json（默认，不受 Git 管理）</span>
+            </label>
+            <label class="cyber-check">
+              <input type="checkbox" id="mergeTargetSystem" />
+              <span data-i18n="merge_target_sys">直接写入系统知识库 config/catalog.json（受 Git 管理）</span>
             </label>
             <label class="cyber-check">
               <input type="checkbox" id="mergeTargetLocalDb" checked />
@@ -528,6 +536,43 @@
               <button type="button" class="btn btn-primary btn-sm glow-btn" id="btnImportTrBatch" onclick="importBatchTrReply()" data-i18n="tr_import_btn">✅ 批量写入中/英/日翻译</button>
             </div>
             <div id="trPreviewBox" class="ai-preview-card hidden" style="margin-top:10px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Promote User Catalog (gitignored) -> System Catalog (Git-tracked) -->
+      <div id="mergePanelPromote" class="merge-panel hidden">
+        <p class="form-hint" data-i18n="promote_desc" style="margin-bottom:10px;">用户编辑、AI 补全与外部导入的资料默认独立保存在 data/user_catalog.json（已加入 .gitignore，不污染 Git）。如需提交到系统维护的 config/catalog.json，可在此勾选并合并写入：</p>
+        <div class="merge-options-bar">
+          <div class="form-group" style="flex:1;min-width:240px;">
+            <label data-i18n="merge_mode_label">合并策略</label>
+            <select id="promoteModeSelect" onchange="loadPromotePreview()">
+              <option value="fill_missing" data-i18n="merge_mode_fill">补充新增与缺失项（推荐，保留本机已有资料）</option>
+              <option value="prefer_incoming" selected data-i18n="merge_mode_incoming">以用户文件优先覆盖简介与元信息（保留系统已有英/日翻译）</option>
+              <option value="new_only" data-i18n="merge_mode_new">仅导入系统知识库中不存在的新软件</option>
+            </select>
+          </div>
+          <div class="merge-target-checks">
+            <label class="cyber-check">
+              <input type="checkbox" id="promoteClearMerged" checked />
+              <span data-i18n="promote_clear_merged">合并写入后从 data/user_catalog.json 中移除已合并条目</span>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="loadPromotePreview()" data-i18n="promote_refresh_btn">🔄 刷新用户自定义清单</button>
+          </div>
+        </div>
+        <div id="promoteEmptyHint" class="form-hint hidden" data-i18n="promote_empty" style="padding:18px 4px;"></div>
+        <div id="promotePreviewArea" class="hidden">
+          <div class="merge-summary-bar">
+            <span id="promoteSummaryText"></span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectPromoteItems('changed')" data-i18n="merge_select_changed">全选新增/变更项</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectPromoteItems('none')" data-i18n="merge_select_none">取消全选</button>
+            </div>
+          </div>
+          <div class="merge-items-list" id="promoteItemsList"></div>
+          <div class="modal-footer" style="margin-top:12px;">
+            <button type="button" class="btn btn-ghost" onclick="closeModal('mergeModal')" data-i18n="btn_close">关闭</button>
+            <button type="button" class="btn btn-primary glow-btn" id="btnApplyPromote" onclick="applyPromoteNow()" data-i18n="promote_btn_apply">✅ 合并写入系统知识库 config/catalog.json（自动备份）</button>
           </div>
         </div>
       </div>
